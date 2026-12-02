@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  answerWithholdsOrClarifies,
   buildFreeformRecommendationEvidence,
   buildRecommendationEvidence,
   buildRecommendationRecoveryPrompt,
@@ -1566,6 +1567,29 @@ describe('dogfood edge cases: bye comparisons, proactive streamers, unfound foil
       ],
     });
     expect(openWaiverFollowUp.injury).toBe('present');
+  });
+
+  it('evaluates recommendation verdicts in linear time across long whitespace and newline sequences', () => {
+    expect(answerWithholdsOrClarifies('\n\n   - **Start** Josh Allen')).toBe(false);
+    expect(answerWithholdsOrClarifies('Intro.\n  ## Decision\nKeep Josh Allen')).toBe(false);
+    expect(answerWithholdsOrClarifies('Wait — Start Josh Allen')).toBe(false);
+    expect(answerWithholdsOrClarifies('Wait\n— Start Josh Allen')).toBe(false);
+    expect(answerWithholdsOrClarifies('You should claim Keaton Mitchell.')).toBe(false);
+    expect(answerWithholdsOrClarifies('Start times are unknown?')).toBe(true);
+    expect(answerWithholdsOrClarifies('Cannot verify current reporting.')).toBe(true);
+
+    const adversarialInputs = [
+      `${'\n'.repeat(25_000)}Wait — cannot verify current reporting?`,
+      `a${'\n'.repeat(25_000)}b`,
+      `a${' '.repeat(50_000)}b`,
+      `${' '.repeat(25_000)}x`,
+    ];
+
+    const startedAt = performance.now();
+    for (const input of adversarialInputs) {
+      expect(typeof answerWithholdsOrClarifies(input)).toBe('boolean');
+    }
+    expect(performance.now() - startedAt).toBeLessThan(500);
   });
 });
 

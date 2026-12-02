@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PlayerProjectionService } from '../src/projection/service.js';
+import {
+  PlayerProjectionService,
+  stripTrailingDefenseSuffix,
+} from '../src/projection/service.js';
 import * as playerProjection from '../src/projection/player-projection.js';
 import type { NflverseClient } from '../src/nflverse/client.js';
 import type { SleeperClient } from '../src/sleeper/client.js';
@@ -91,5 +94,49 @@ describe('PlayerProjectionService positional caching and residual shrinkage', ()
     });
     expect(first).toEqual(reverseFirst);
     expect(second).toEqual(reverseSecond);
+  });
+
+  it('strips trailing defense suffixes in linear time even on long whitespace inputs', async () => {
+    expect(stripTrailingDefenseSuffix('Buffalo Bills D/ST')).toBe('Buffalo Bills');
+    expect(stripTrailingDefenseSuffix('Buffalo Bills   DST')).toBe('Buffalo Bills');
+    expect(stripTrailingDefenseSuffix('Buffalo Bills DEF')).toBe('Buffalo Bills');
+    expect(stripTrailingDefenseSuffix('Buffalo Bills defense')).toBe('Buffalo Bills');
+    expect(stripTrailingDefenseSuffix('Buffalo Bills D/ST ')).toBe('Buffalo Bills D/ST ');
+    expect(stripTrailingDefenseSuffix('abcdef')).toBe('abcdef');
+    expect(stripTrailingDefenseSuffix('defense')).toBe('defense');
+
+    const longUnmatched = `Buffalo Bills${' '.repeat(50_000)}X`;
+    const longMatched = `Buffalo Bills${' '.repeat(50_000)}D/ST`;
+    const startedAt = performance.now();
+    expect(stripTrailingDefenseSuffix(longUnmatched)).toBe(longUnmatched);
+    expect(stripTrailingDefenseSuffix(longMatched)).toBe('Buffalo Bills');
+
+    const defenseWeek = {
+      team: 'BUF',
+      week: 1,
+      season: 2026,
+      gameId: 'BUF-1',
+      opponent: 'MIA',
+      stats: { pts_allow: 14, yds_allow: 260, sack: 3, int: 1, def_td: 0, def_st_td: 0 },
+    };
+    const sleeper = {
+      getNflState: vi.fn(async () => ({ season: '2026', season_type: 'regular', week: 2 })),
+      getLeague: vi.fn(async () => league({ season: '2026', scoring_settings: { sack: 1 } })),
+    } as unknown as SleeperClient;
+    const nflverse = {
+      getDefenseData: vi.fn(async () => ({ weeks: [defenseWeek], specialTeams: {} })),
+      getSchedule: vi.fn(async () => [
+        game({ season: 2026, week: 2, gameDate: '2099-09-10' }),
+      ]),
+    } as unknown as NflverseClient;
+    const service = new PlayerProjectionService(sleeper, nflverse, {} as WeatherClient, false);
+    const projection = await service.project({
+      leagueId: '123',
+      playerName: `Buffalo Bills${' '.repeat(25_000)}D/ST`,
+      season: 2026,
+      week: 2,
+    });
+    expect(projection.player).toMatchObject({ position: 'DEF', team: 'BUF' });
+    expect(performance.now() - startedAt).toBeLessThan(500);
   });
 });

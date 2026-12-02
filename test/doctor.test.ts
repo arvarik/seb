@@ -65,7 +65,7 @@ describe('runDoctor', () => {
   it('checks local requirements without network requests', async () => {
     const report = await runDoctor({
       environment: { GOOGLE_GENERATIVE_AI_API_KEY: 'test-key' },
-      nodeVersion: '22.12.0',
+      nodeVersion: '26.0.0',
       offline: true,
       verifyPermissions: passingPermissions,
       verifyDatabase: () => ({
@@ -95,7 +95,7 @@ describe('runDoctor', () => {
   it('accepts GEMINI_API_KEY in the legacy offline check', async () => {
     const report = await runDoctor({
       environment: { GEMINI_API_KEY: 'alias-key' },
-      nodeVersion: '22.12.0',
+      nodeVersion: '26.0.0',
       offline: true,
       verifyPermissions: passingPermissions,
       verifyDatabase: passingDatabase,
@@ -205,7 +205,7 @@ describe('runDoctor', () => {
         model: 'local-model',
         provider: 'openai-compatible',
       },
-      nodeVersion: '22.12.0',
+      nodeVersion: '26.0.0',
       offline: true,
       verifyDatabase: passingDatabase,
       verifyPermissions: passingPermissions,
@@ -225,7 +225,7 @@ describe('runDoctor', () => {
     const verifyModelProvider = vi.fn();
     const report = await runDoctor({
       environment: { GOOGLE_GENERATIVE_AI_API_KEY: 'google-key' },
-      nodeVersion: '22.12.0',
+      nodeVersion: '26.0.0',
       offline: false,
       skipModelProviderCheck: true,
       verifyDatabase: passingDatabase,
@@ -681,7 +681,7 @@ describe('runDoctor', () => {
         sessionUsage,
         surface: 'interactive',
       },
-      nodeVersion: '22.12.0',
+      nodeVersion: '26.0.0',
       offline: false,
       verifyDatabase: passingDatabase,
       verifyNflverse: async () => ({ games: 100, latestSeason: 2026 }),
@@ -724,7 +724,7 @@ describe('runDoctor', () => {
   it('reports an old Node.js version and a missing key', async () => {
     const report = await runDoctor({
       environment: {},
-      nodeVersion: '20.19.0',
+      nodeVersion: '22.12.0',
       offline: true,
       verifyPermissions: passingPermissions,
       verifyDatabase: () => ({ cacheEntries: 0, file: '/tmp/seb.sqlite', identities: 0, identityLinks: 0, schemaVersion: 2, snapshots: 0 }),
@@ -746,7 +746,7 @@ describe('runDoctor', () => {
     });
     const pending = runWithRequestSignal(controller.signal, () => runDoctor({
       environment: { GOOGLE_GENERATIVE_AI_API_KEY: 'test-key' },
-      nodeVersion: '22.12.0',
+      nodeVersion: '26.0.0',
       offline: false,
       verifyPermissions: passingPermissions,
       verifyDatabase: () => ({
@@ -806,7 +806,7 @@ describe('runDoctor', () => {
     try {
       const pending = runDoctor({
         environment: { GOOGLE_GENERATIVE_AI_API_KEY: 'test-key' },
-        nodeVersion: '22.12.0',
+        nodeVersion: '26.0.0',
         offline: false,
         verifyPermissions: passingPermissions,
         verifyDatabase: () => ({
@@ -857,7 +857,7 @@ describe('runDoctor', () => {
   it('reports external service failures without throwing', async () => {
     const report = await runDoctor({
       environment: { GOOGLE_GENERATIVE_AI_API_KEY: 'test-key' },
-      nodeVersion: '22.12.0',
+      nodeVersion: '26.0.0',
       offline: false,
       verifyPermissions: passingPermissions,
       verifyDatabase: () => ({ cacheEntries: 0, file: '/tmp/seb.sqlite', identities: 0, identityLinks: 0, schemaVersion: 2, snapshots: 0 }),
@@ -888,7 +888,7 @@ describe('runDoctor', () => {
   it('fails live checks that return empty source data', async () => {
     const report = await runDoctor({
       environment: {},
-      nodeVersion: '22.12.0',
+      nodeVersion: '26.0.0',
       offline: false,
       verifyPermissions: passingPermissions,
       verifyDatabase: () => ({ cacheEntries: 0, file: '/tmp/seb.sqlite', identities: 0, identityLinks: 0, schemaVersion: 3, snapshots: 0 }),

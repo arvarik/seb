@@ -8,7 +8,7 @@
     "seb": "bin/seb.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "scripts": {
     "ask": "node --import tsx src/cli.ts ask",
@@ -34,18 +34,18 @@
     "version:check": "node scripts/check-version.mjs"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.110",
-    "@ai-sdk/google": "^4.0.128",
-    "@ai-sdk/openai": "^4.0.125",
-    "@ai-sdk/openai-compatible": "^3.0.96",
-    "@ai-sdk/otel": "^1.0.183",
+    "@ai-sdk/anthropic": "^4.0.113",
+    "@ai-sdk/google": "^4.0.130",
+    "@ai-sdk/openai": "^4.0.127",
+    "@ai-sdk/openai-compatible": "^3.0.98",
+    "@ai-sdk/otel": "^1.0.187",
     "@chat-adapter/discord": "^4.45.0",
     "@chat-adapter/slack": "^4.45.0",
     "@chat-adapter/state-memory": "^4.45.0",
     "@chat-adapter/state-redis": "^4.45.0",
     "@chat-adapter/telegram": "^4.45.0",
     "@hono/node-server": "^2.1.11",
-    "ai": "^7.0.183",
+    "ai": "^7.0.187",
     "better-sqlite3": "^13.2.0",
     "chat": "^4.43.0",
     "cheerio": "^1.2.0",
@@ -56,12 +56,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@ai-sdk/devtools": "^1.0.87",
+    "@ai-sdk/devtools": "^1.0.91",
     "@chat-adapter/tests": "^4.45.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
-    "oxlint": "^1.95.0",
+    "oxlint": "^1.96.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5"
   },

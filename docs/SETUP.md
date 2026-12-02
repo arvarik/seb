@@ -6,7 +6,7 @@ This guide walks you through installing Seb, configuring a language model provid
 
 ## 1. Prerequisites and model providers
 
-Seb requires **Node.js 22 or newer** (unless you run the official Docker image). Check your local runtime before installing:
+Seb requires **Node.js 26 or newer** (unless you run the official Docker image). Check your local runtime before installing:
 
 ```bash
 node --version
@@ -42,11 +42,11 @@ seb --version
 
 ### Run with Docker
 
-The published container sets `SEB_CONFIG_HOME=/root/.seb` so a single mounted volume persists your configuration, prompt history, and resumable sessions:
+The published container sets `SEB_CONFIG_HOME=/home/node/.seb` so a single mounted volume persists your configuration, prompt history, and resumable sessions:
 
 ```bash
 docker run --rm -it \
-  -v "$HOME/.config/seb:/root/.seb" \
+  -v "$HOME/.config/seb:/home/node/.seb" \
   ghcr.io/arvarik/seb:latest
 ```
 
@@ -109,7 +109,7 @@ seb doctor
 
 `seb doctor` executes **9 checks**:
 
-1. **Node.js runtime** — Confirms Node.js 22 or newer.
+1. **Node.js runtime** — Confirms Node.js 26 or newer.
 2. **Environment configuration** — Validates configured provider settings, keys, and environment values.
 3. **Local SQLite cache** — Opens `.cache/seb.sqlite` and reports schema version plus cache, snapshot, canonical identity, and source-link counts.
 4. **Local file permissions** — Verifies safe directory (`0700`) and file (`0600`) modes on saved configuration files.
@@ -174,7 +174,7 @@ seb sessions
 seb resume seb-00000000-0000-0000-0000-000000000000
 ```
 
-`seb sessions` lists saved conversations with their opening question, while `seb resume <SESSION_ID>` restores prompts, answers, tool inputs/results, source evidence, and active player/team/skill/league focus under owner-only permissions (`0600`) in `~/.config/seb/sessions/` (or alongside `SEB_HISTORY_FILE`; `/root/.seb/sessions` in Docker).
+`seb sessions` lists saved conversations with their opening question, while `seb resume <SESSION_ID>` restores prompts, answers, tool inputs/results, source evidence, and active player/team/skill/league focus under owner-only permissions (`0600`) in `~/.config/seb/sessions/` (or alongside `SEB_HISTORY_FILE`; `/home/node/.seb/sessions` in Docker).
 
 - **Privacy & opt-out**: Session files never contain API keys or provider credentials. Set `SEB_SESSIONS=false` to disable session snapshots while keeping prompt history, or `SEB_HISTORY=false` to disable both prompt history and session saving (existing `.json` files remain until you delete them).
 - **Safety & limits**: Seb records your prompt before calling the model so a failed request is ready to retry after resuming, but it never auto-executes an unfinished approval. One terminal writes a given session at a time; snapshots exceeding 32 MiB keep their previous revision with a warning, and corrupted snapshots are left untouched and omitted from `seb sessions`. Resuming refreshes the live model and NFL calendar from startup and requires the same connected Sleeper account.

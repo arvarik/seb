@@ -4,7 +4,7 @@ Seb is a source-grounded, read-only NFL and fantasy football AI agent. All contr
 
 ## Local Development Setup
 
-1. Install **Node.js 22+** and `npm`.
+1. Install **Node.js 26+** and `npm`.
 2. Fork the repository, clone your fork, and install locked dependencies:
    ```bash
    npm ci

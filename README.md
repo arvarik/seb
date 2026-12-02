@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/arvarik/seb/actions/workflows/ci.yml/badge.svg)](https://github.com/arvarik/seb/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/badge/version-1.1.3-informational.svg)](package.json)
-[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D22-339933?logo=node.js&logoColor=white)](package.json)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D26-339933?logo=node.js&logoColor=white)](package.json)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 Seb unifies real-time NFL beat reporting, live Sleeper leagues, nflverse play-by-play statistics, and National Weather Service stadium forecasts into a single terminal agent and group-chat bot.
@@ -37,7 +37,7 @@ Rank the top WR waiver targets this week and suggest FAAB bids.
 
 ### 1. Install
 
-Requires **Node.js 22+**:
+Requires **Node.js 26+**:
 
 ```bash
 git clone https://github.com/arvarik/seb.git
@@ -56,11 +56,11 @@ npm install -g .
 
 ```bash
 # Pull the prebuilt image from GitHub Container Registry
-docker run -it --rm -v ~/.seb:/root/.seb ghcr.io/arvarik/seb:latest
+docker run -it --rm -v ~/.seb:/home/node/.seb ghcr.io/arvarik/seb:latest
 
 # Or build locally from source
 docker build -t seb .
-docker run -it --rm -v ~/.seb:/root/.seb seb
+docker run -it --rm -v ~/.seb:/home/node/.seb seb
 ```
 </details>
 

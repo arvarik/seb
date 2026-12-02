@@ -63,7 +63,7 @@ const TOPIC_DETAILS: Readonly<Record<StaticTopic, SystemTopicDetail>> = {
     topic: 'overview',
     title: 'Seb System Overview',
     summary:
-      `Seb is a source-grounded NFL and fantasy football AI assistant built in TypeScript on Node.js 22+ and the Vercel AI SDK. It replaces LLM guesswork with deterministic projection math, live Sleeper league synchronization, nflverse statistics, National Weather Service kickoff forecasts, and ${NEWS_SUMMARY}.`,
+      `Seb is a source-grounded NFL and fantasy football AI assistant built in TypeScript on Node.js 26+ and the Vercel AI SDK. It replaces LLM guesswork with deterministic projection math, live Sleeper league synchronization, nflverse statistics, National Weather Service kickoff forecasts, and ${NEWS_SUMMARY}.`,
     keyPrinciples: [
       'Deterministic math over LLM guesswork for projections, waivers, and trades',
       'Grounding evidence required before actions are recommended (Decision Gate)',

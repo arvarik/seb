@@ -1,6 +1,6 @@
 # Production operations
 
-This guide covers deploying, scaling, monitoring, and operating Seb's multi-platform chat connector service (`npm run connectors` on Node.js 22+). Local interactive (`seb`) and one-shot CLI (`seb ask`) workflows run in-process without a resident HTTP server.
+This guide covers deploying, scaling, monitoring, and operating Seb's multi-platform chat connector service (`npm run connectors` on Node.js 26+). Local interactive (`seb`) and one-shot CLI (`seb ask`) workflows run in-process without a resident HTTP server.
 
 ## Runtime model and webhook routes
 

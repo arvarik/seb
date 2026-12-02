@@ -289,17 +289,17 @@ export function formatDoctorReport(report: DoctorReport): string {
 
 function checkNodeVersion(version: string): DoctorCheck {
   const major = Number.parseInt(version.split('.')[0] ?? '', 10);
-  if (Number.isInteger(major) && major >= 22) {
+  if (Number.isInteger(major) && major >= 26) {
     return {
       name: 'Node.js',
       status: 'pass',
-      detail: `${version} satisfies the Node.js 22 requirement.`,
+      detail: `${version} satisfies the Node.js 26 requirement.`,
     };
   }
   return {
     name: 'Node.js',
     status: 'fail',
-    detail: `${version} is too old. Install Node.js 22 or newer.`,
+    detail: `${version} is too old. Install Node.js 26 or newer.`,
   };
 }
 

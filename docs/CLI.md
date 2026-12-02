@@ -227,7 +227,7 @@ seb doctor --offline
 seb doctor --json
 ```
 
-1. **Node.js runtime** — Verifies Node.js 22+.
+1. **Node.js runtime** — Verifies Node.js 26+.
 2. **Environment configuration** — Checks provider configuration, keys, and settings validity.
 3. **Local SQLite cache** — Verifies `.cache/seb.sqlite` schema and record counts.
 4. **Local file permissions** — Audits `~/.config/seb` directory (`0700`) and file (`0600`) modes.

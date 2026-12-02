@@ -94,17 +94,20 @@ export class SebUsageTelemetry implements Telemetry {
   private readonly currentSteps = new Map<string, number>();
   private readonly database: UsageStore;
   private readonly failedTools = new Set<string>();
+  private readonly modelCallErrorKinds = new Map<string, string>();
   private readonly now: () => Date;
   private readonly observedModelCalls = new Set<string>();
   private readonly pendingRunFinishes = new Map<string, UsageRunFinishWrite>();
   private readonly persistedRuns = new Set<string>();
   private readonly recordedModelCalls = new Set<string>();
   private readonly recordedTools = new Set<string>();
+  private readonly redactedErrorCalls = new Set<string>();
   private readonly resolvedModels = new Map<string, ResolvedModelIdentity>();
   private readonly runWrites = new Map<string, UsageRunWrite>();
   private readonly sessionUsage: SessionUsage | undefined;
   private readonly stepWrites = new Map<string, UsageStepWrite>();
   private readonly startedRuns = new Set<string>();
+  private readonly streamErrorKinds = new Map<string, string>();
   private readonly terminalRuns = new Map<string, UsageRunFinishWrite>();
   private readonly toolErrors = new Map<string, unknown>();
   private readonly toolRecords = new Map<string, UsageToolCallWrite>();
@@ -129,6 +132,10 @@ export class SebUsageTelemetry implements Telemetry {
   onStart: NonNullable<Telemetry['onStart']> = (event) => {
     const callId = eventCallId(event);
     if (!callId || !this.acceptActiveCallback(callId, false)) return;
+    if (this.unfinishedRunIds().length === 0) this.redactedErrorCalls.clear();
+    this.modelCallErrorKinds.delete(callId);
+    this.redactedErrorCalls.delete(callId);
+    this.streamErrorKinds.delete(callId);
     if (!this.startedRuns.has(callId)) {
       this.startedRuns.add(callId);
       this.runWrites.set(callId, {
@@ -154,6 +161,8 @@ export class SebUsageTelemetry implements Telemetry {
   ) => {
     const callId = usageIdentifier(event.callId);
     if (!callId || !this.acceptActiveCallback(callId)) return;
+    this.modelCallErrorKinds.delete(callId);
+    this.streamErrorKinds.delete(callId);
     const stepNumber = this.currentSteps.get(callId) ?? 0;
     this.observeModelCall(callId, stepNumber);
     this.stageStep({
@@ -164,11 +173,31 @@ export class SebUsageTelemetry implements Telemetry {
     });
   };
 
+  executeLanguageModelCall: NonNullable<Telemetry['executeLanguageModelCall']> = async (
+    options,
+  ) => {
+    const callId = usageIdentifier(options.callId);
+    if (callId) this.modelCallErrorKinds.delete(callId);
+    try {
+      const result = await options.execute();
+      if (callId && this.acceptActiveCallback(callId)) {
+        this.observeRawModelResult(callId, result);
+      }
+      return result;
+    } catch (error) {
+      if (callId && this.acceptActiveCallback(callId)) {
+        this.modelCallErrorKinds.set(callId, errorKind(error));
+      }
+      throw error;
+    }
+  };
+
   onLanguageModelCallEnd: NonNullable<Telemetry['onLanguageModelCallEnd']> = (
     event,
   ) => {
     const callId = usageIdentifier(event.callId);
     if (!callId || !this.acceptActiveCallback(callId)) return;
+    this.modelCallErrorKinds.delete(callId);
     const stepNumber = this.currentSteps.get(callId) ?? 0;
     this.resolvedModels.set(stepKey(callId, stepNumber), {
       modelId: event.modelId,
@@ -190,6 +219,8 @@ export class SebUsageTelemetry implements Telemetry {
   onStepEnd: NonNullable<Telemetry['onStepEnd']> = (event) => {
     const callId = usageIdentifier(event.callId);
     if (!callId || !this.acceptActiveCallback(callId)) return;
+    this.modelCallErrorKinds.delete(callId);
+    if (event.finishReason !== 'error') this.streamErrorKinds.delete(callId);
     this.currentSteps.set(callId, event.stepNumber);
     this.recordModelCall({
       callId,
@@ -207,6 +238,13 @@ export class SebUsageTelemetry implements Telemetry {
     });
   };
 
+  onStepError: NonNullable<Telemetry['onStepError']> = (event) => {
+    const record = objectValue(event);
+    const callId = usageIdentifier(record?.callId);
+    if (!callId) return;
+    this.handleRunError(callId, record?.error ?? event, record);
+  };
+
   onToolExecutionEnd: NonNullable<Telemetry['onToolExecutionEnd']> = (event) => {
     const callId = usageIdentifier(event.callId);
     const toolCallId = usageIdentifier(event.toolCall.toolCallId);
@@ -216,16 +254,21 @@ export class SebUsageTelemetry implements Telemetry {
       this.currentSteps.get(callId) ?? 0;
     const key = toolRecordKey(callId, stepNumber, toolCallId);
     this.activeTools.delete(key);
-    const toolError = event.toolOutput.type === 'tool-error'
-      ? event.toolOutput.error
-      : null;
-    if (toolError !== null) this.toolErrors.set(key, toolError);
+    const eventRecord = objectValue(event);
+    const isToolError = event.toolOutput.type === 'tool-error';
+    const toolError = isToolError ? event.toolOutput.error ?? null : null;
+    if (toolError !== null && !isRedactedTelemetryError(toolError, eventRecord)) {
+      this.toolErrors.set(key, toolError);
+    } else if (isToolError && !this.toolErrors.has(key)) {
+      this.toolErrors.set(key, toolError);
+    }
+    const trackedToolError = this.toolErrors.get(key) ?? toolError;
     const cancelled = this.cancelledTools.has(key) ||
-      (toolError !== null && this.abortedRunReasons.has(callId) &&
-        isMatchingAbortError(toolError, this.abortedRunReasons.get(callId)));
+      (trackedToolError !== null && this.abortedRunReasons.has(callId) &&
+        isMatchingAbortError(trackedToolError, this.abortedRunReasons.get(callId)));
     const outcome = cancelled
       ? 'cancelled'
-      : toolError !== null
+      : isToolError
       ? 'error'
       : 'returned';
     this.recordTool({
@@ -263,14 +306,19 @@ export class SebUsageTelemetry implements Telemetry {
 
   onEnd: NonNullable<Telemetry['onEnd']> = (event) => {
     const callId = eventCallId(event);
-    if (!callId || !('finishReason' in event)) return;
+    if (!callId || !('finishReason' in event) || this.terminalRuns.has(callId)) return;
     this.flushToolErrors(callId);
     const completed = event.finishReason === 'stop' || isToolApprovalPause(event);
+    const streamErrorKind = !completed && event.finishReason === 'error'
+      ? this.streamErrorKinds.get(callId)
+      : undefined;
     this.finishRun(
       callId,
       completed ? 'completed' : 'failed',
       event.finishReason,
-      completed ? null : `incomplete-${normalizedLabel(event.finishReason) ?? 'unknown'}`,
+      completed
+        ? null
+        : streamErrorKind ?? `incomplete-${normalizedLabel(event.finishReason) ?? 'unknown'}`,
     );
   };
 
@@ -293,42 +341,37 @@ export class SebUsageTelemetry implements Telemetry {
 
   onError: NonNullable<Telemetry['onError']> = (event) => {
     const record = objectValue(event);
-    const unfinished = [...this.startedRuns].filter(
-      (candidate) => !this.terminalRuns.has(candidate),
-    );
-    const callId = usageIdentifier(record?.callId) ??
-      (unfinished.length === 1 ? unfinished[0] ?? null : null);
-    if (!callId) return;
-    const kind = errorKind(record?.error ?? event);
-    const cancelled = kind === 'aborterror' || kind === 'timeout';
-    const status = cancelled ? 'aborted' : 'failed';
-    const terminal = this.terminalRuns.get(callId);
-    if (!this.startedRuns.has(callId) && !terminal) return;
-    const refinesTerminal = terminal?.status === status &&
-      shouldRefineErrorKind(terminal.errorKind ?? null, kind);
-    if (
-      terminal &&
-      terminalStatusRank(status) <= terminalStatusRank(terminal.status) &&
-      !refinesTerminal
-    ) {
+    const explicitCallId = usageIdentifier(record?.callId);
+    const unfinished = this.unfinishedRunIds();
+    const callId = explicitCallId ??
+      (unfinished.length === 1
+        ? unfinished[0] ?? null
+        : this.consumeSingleRedactedErrorCall());
+    if (!callId) {
+      if (!explicitCallId && unfinished.length === 0) {
+        this.redactedErrorCalls.clear();
+      }
       return;
     }
-    if (cancelled) {
-      this.cancelAbortedTools(callId, record?.error ?? event);
-    } else {
-      this.flushToolErrors(callId);
-    }
-    this.finishRun(
-      callId,
-      status,
-      cancelled
-        ? null
-        : terminal?.status === status
-        ? terminal.finalFinishReason ?? 'error'
-        : 'error',
-      kind,
-    );
+    this.handleRunError(callId, record?.error ?? event, record);
   };
+
+  recordLifecycleError(error: unknown): void {
+    const unfinished = this.unfinishedRunIds();
+    if (unfinished.length === 0) {
+      const redactedCallId = this.consumeSingleRedactedErrorCall();
+      if (redactedCallId) {
+        this.handleRunError(redactedCallId, error, null);
+        return;
+      }
+      if (this.redactedErrorCalls.size > 0) {
+        this.redactedErrorCalls.clear();
+      }
+      return;
+    }
+    if (unfinished.length !== 1) return;
+    this.streamErrorKinds.set(unfinished[0]!, errorKind(error));
+  }
 
   abortUnfinished(
     reason: unknown = new DOMException('The request stopped.', 'AbortError'),
@@ -344,10 +387,13 @@ export class SebUsageTelemetry implements Telemetry {
 
   closeUnfinished(error: unknown): void {
     const cause = errorCause(error);
-    const kind = errorKind(cause);
-    const cancelled = kind === 'aborterror' || kind === 'timeout';
+    const baseKind = errorKind(cause);
     for (const callId of this.startedRuns) {
       if (this.terminalRuns.has(callId)) continue;
+      const kind = baseKind === 'error'
+        ? this.streamErrorKinds.get(callId) ?? baseKind
+        : baseKind;
+      const cancelled = kind === 'aborterror' || kind === 'timeout';
       if (cancelled) this.cancelAbortedTools(callId, cause);
       else this.flushToolErrors(callId);
       this.finishRun(
@@ -357,6 +403,97 @@ export class SebUsageTelemetry implements Telemetry {
         kind,
       );
     }
+  }
+
+  private unfinishedRunIds(): string[] {
+    return [...this.startedRuns].filter(
+      (candidate) => !this.terminalRuns.has(candidate),
+    );
+  }
+
+  private consumeSingleRedactedErrorCall(): string | null {
+    if (this.redactedErrorCalls.size !== 1) return null;
+    const callId = this.redactedErrorCalls.values().next().value as
+      | string
+      | undefined;
+    this.redactedErrorCalls.clear();
+    return callId ?? null;
+  }
+
+  private rememberRedactedErrorCall(callId: string): void {
+    this.redactedErrorCalls.delete(callId);
+    this.redactedErrorCalls.add(callId);
+    while (this.redactedErrorCalls.size > MAX_TERMINAL_RUN_TOMBSTONES) {
+      const oldest = this.redactedErrorCalls.keys().next().value as
+        | string
+        | undefined;
+      if (oldest === undefined) break;
+      this.redactedErrorCalls.delete(oldest);
+    }
+  }
+
+  private handleRunError(
+    callId: string,
+    rawError: unknown,
+    eventRecord: Record<string, unknown> | null,
+  ): void {
+    const redacted = isRedactedTelemetryError(rawError, eventRecord);
+    const capturedKind = redacted
+      ? this.modelCallErrorKinds.get(callId) ?? this.streamErrorKinds.get(callId)
+      : undefined;
+    const kind = capturedKind ?? errorKind(rawError);
+    const cancelled = kind === 'aborterror' || kind === 'timeout';
+    const status = cancelled ? 'aborted' : 'failed';
+    const terminal = this.terminalRuns.get(callId);
+    if (!this.startedRuns.has(callId) && !terminal) return;
+    if (!redacted) this.redactedErrorCalls.delete(callId);
+    const refinesTerminal = terminal?.status === status &&
+      shouldRefineErrorKind(terminal.errorKind ?? null, kind);
+    if (
+      terminal &&
+      terminalStatusRank(status) <= terminalStatusRank(terminal.status) &&
+      !refinesTerminal
+    ) {
+      return;
+    }
+    if (cancelled) {
+      const reason = redacted && capturedKind
+        ? { name: kind === 'timeout' ? 'TimeoutError' : 'AbortError' }
+        : rawError;
+      this.cancelAbortedTools(callId, reason);
+    } else {
+      this.flushToolErrors(callId);
+    }
+    this.finishRun(
+      callId,
+      status,
+      cancelled
+        ? null
+        : terminal?.status === status
+        ? terminal.finalFinishReason ?? 'error'
+        : 'error',
+      kind,
+    );
+    if (redacted && !cancelled && kind === 'error') {
+      this.rememberRedactedErrorCall(callId);
+    }
+  }
+
+  private observeRawModelResult(callId: string, result: unknown): void {
+    const record = objectValue(result);
+    if (!record || !Array.isArray(record.content)) return;
+    const stepNumber = this.currentSteps.get(callId) ?? 0;
+    const serviceTier = providerServiceTier(record.providerMetadata, undefined);
+    if (serviceTier) {
+      const existing = this.stepWrites.get(stepKey(callId, stepNumber));
+      if (existing) {
+        this.stageStep({
+          ...existing,
+          serviceTier,
+        });
+      }
+    }
+    this.recordContentTools(callId, stepNumber, record.content, true);
   }
 
   private acceptActiveCallback(callId: string, requireStarted = true): boolean {
@@ -462,6 +599,7 @@ export class SebUsageTelemetry implements Telemetry {
   private recordModelCall(event: ModelCallEvent): void {
     const usage = normalizeUsage(event.usage);
     const key = stepKey(event.callId, event.stepNumber);
+    const existing = this.stepWrites.get(key);
     const resolvedModel = this.resolvedModels.get(key);
     this.observeModelCall(event.callId, event.stepNumber);
     if (!this.recordedModelCalls.has(key)) {
@@ -483,7 +621,9 @@ export class SebUsageTelemetry implements Telemetry {
     const serviceTier = providerServiceTier(
       event.providerMetadata,
       event.usage.raw,
-    );
+    ) ?? existing?.serviceTier ?? null;
+    const rawFinishReason = safeRawFinishReason(event.rawFinishReason) ??
+      existing?.rawFinishReason ?? null;
     this.persistStep({
       cacheReadInputTokens: usage.cacheReadInputTokens,
       cacheWriteInputTokens: usage.cacheWriteInputTokens,
@@ -496,14 +636,23 @@ export class SebUsageTelemetry implements Telemetry {
       outputTokens: usage.outputTokens,
       provider: resolvedModel?.provider ?? event.provider,
       providerTotalTokens: usage.providerTotalTokens,
-      rawFinishReason: safeRawFinishReason(event.rawFinishReason),
+      rawFinishReason,
       reasoningTokens: usage.reasoningTokens,
-      responseTimeMs: validDuration(event.performance.responseTimeMs),
+      responseTimeMs:
+        validDuration(event.performance.responseTimeMs) ??
+        existing?.responseTimeMs ??
+        null,
       serviceTier,
       stepNumber: event.stepNumber,
-      stepTimeMs: validDuration(event.performance.stepTimeMs),
+      stepTimeMs:
+        validDuration(event.performance.stepTimeMs) ??
+        existing?.stepTimeMs ??
+        null,
       textTokens: usage.textTokens,
-      timeToFirstOutputMs: validDuration(event.performance.timeToFirstOutputMs),
+      timeToFirstOutputMs:
+        validDuration(event.performance.timeToFirstOutputMs) ??
+        existing?.timeToFirstOutputMs ??
+        null,
       toolUseTokens: usage.toolUseTokens,
       totalTokens: usage.totalTokens,
     });
@@ -534,6 +683,7 @@ export class SebUsageTelemetry implements Telemetry {
     callId: string,
     stepNumber: number,
     content: readonly unknown[],
+    rawModelOnly = false,
   ): void {
     const outcomes = new Map<string, 'error' | 'returned'>();
     for (const part of content) {
@@ -551,7 +701,8 @@ export class SebUsageTelemetry implements Telemetry {
       const toolCallId = usageIdentifier(record.toolCallId);
       const toolName = textValue(record.toolName);
       const providerExecuted = record.providerExecuted === true;
-      const invalid = record.invalid === true;
+      const invalid = record.invalid === true || (rawModelOnly && !toolName);
+      if (rawModelOnly && !invalid && !providerExecuted) continue;
       const storedToolName = invalid ? 'invalid-tool' : toolName;
       if (!toolCallId || !storedToolName) continue;
       const outcome = invalid
@@ -561,7 +712,7 @@ export class SebUsageTelemetry implements Telemetry {
       this.toolSteps.set(locatorKey, { callId, stepNumber });
       this.recordTool({
         callId,
-        dynamic: record.dynamic === true,
+        dynamic: record.dynamic === true || (rawModelOnly && invalid),
         executionLocation: providerExecuted ? 'provider' : 'client',
         executionMs: null,
         outcome,
@@ -673,6 +824,8 @@ export class SebUsageTelemetry implements Telemetry {
 
   private discardRawRunErrors(callId: string): void {
     this.abortedRunReasons.delete(callId);
+    this.modelCallErrorKinds.delete(callId);
+    this.streamErrorKinds.delete(callId);
     for (const [key, record] of this.toolRecords) {
       if (record.callId === callId) this.toolErrors.delete(key);
     }
@@ -681,10 +834,12 @@ export class SebUsageTelemetry implements Telemetry {
   private cleanupRun(callId: string): void {
     this.abortedRunReasons.delete(callId);
     this.currentSteps.delete(callId);
+    this.modelCallErrorKinds.delete(callId);
     this.pendingRunFinishes.delete(callId);
     this.persistedRuns.delete(callId);
     this.runWrites.delete(callId);
     this.startedRuns.delete(callId);
+    this.streamErrorKinds.delete(callId);
 
     for (const [key, write] of this.stepWrites) {
       if (write.callId !== callId) continue;
@@ -755,6 +910,65 @@ export class SebUsageTelemetry implements Telemetry {
       // Preserve the application path when the secondary warning sink fails.
     }
   }
+}
+
+export interface UsageLifecycleCallbacks {
+  onAbort: (event: unknown) => Promise<void>;
+  onEnd: (event: unknown) => Promise<void>;
+  onError: (event: { error: unknown }) => void;
+  onLanguageModelCallEnd: (event: unknown) => Promise<void>;
+  onStepEnd: (event: unknown) => Promise<void>;
+  onStepError: (event: unknown) => Promise<void>;
+  onToolExecutionEnd: (event: unknown) => Promise<void>;
+}
+
+export function usageLifecycleCallbacks(
+  integrations: readonly Telemetry[],
+  onEndFallback?: (event: unknown) => PromiseLike<void> | void,
+): Partial<UsageLifecycleCallbacks> {
+  const usageIntegrations = integrations.filter(
+    (integration): integration is SebUsageTelemetry =>
+      integration instanceof SebUsageTelemetry,
+  );
+  if (usageIntegrations.length === 0) {
+    return onEndFallback
+      ? {
+          onEnd: async (event) => {
+            await onEndFallback(event);
+          },
+        }
+      : {};
+  }
+  const fanOut = async <T>(
+    run: (integration: SebUsageTelemetry, event: T) => PromiseLike<void> | void,
+    event: T,
+  ) => {
+    for (const integration of usageIntegrations) {
+      await run(integration, event);
+    }
+  };
+  return {
+    onAbort: (event) => fanOut((item, value) => item.onAbort(value as never), event),
+    onEnd: async (event) => {
+      try {
+        await onEndFallback?.(event);
+      } finally {
+        await fanOut((item, value) => item.onEnd(value as never), event);
+      }
+    },
+    onError: ({ error }) => {
+      for (const integration of usageIntegrations) {
+        integration.recordLifecycleError(error);
+      }
+    },
+    onLanguageModelCallEnd: (event) =>
+      fanOut((item, value) => item.onLanguageModelCallEnd(value as never), event),
+    onStepEnd: (event) => fanOut((item, value) => item.onStepEnd(value as never), event),
+    onStepError: (event) =>
+      fanOut((item, value) => item.onStepError(value as never), event),
+    onToolExecutionEnd: (event) =>
+      fanOut((item, value) => item.onToolExecutionEnd(value as never), event),
+  };
 }
 
 export function observeUsageStreamErrors<T>(
@@ -984,6 +1198,19 @@ function isToolApprovalPause(value: unknown): boolean {
 function errorCause(value: unknown): unknown {
   const cause = objectValue(value)?.cause;
   return cause === undefined ? value : cause;
+}
+
+function isRedactedTelemetryError(
+  value: unknown,
+  eventRecord: Record<string, unknown> | null,
+): boolean {
+  const hiddenContent = eventRecord?.recordInputs === false ||
+    eventRecord?.recordOutputs === false;
+  if (!hiddenContent) return false;
+  if (value === undefined) return true;
+  return value instanceof Error &&
+    value.name === 'Error' &&
+    value.message === 'AI SDK operation failed';
 }
 
 function isMatchingAbortError(error: unknown, reason: unknown): boolean {

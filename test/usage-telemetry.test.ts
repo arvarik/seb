@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import Database from 'better-sqlite3';
+import { generateText, stepCountIs } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -1700,6 +1701,178 @@ describe('SebUsageTelemetry', () => {
       status: 'completed',
     });
     expect(sessionUsage.completedRuns).toBe(1);
+  });
+
+  it('captures raw metadata and timeout errors in direct generateText when content recording is disabled', async () => {
+    const database = createDatabase();
+    const sessionUsage = createSessionUsage(new Date('2026-08-31T12:15:00.000Z'));
+    const telemetry = createTelemetry(database, sessionUsage, '2026-08-31T12:15:00.000Z');
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          content: [
+            {
+              input: '{}',
+              toolCallId: 'direct-empty-tool',
+              toolName: '',
+              type: 'tool-call',
+            },
+            {
+              dynamic: true,
+              input: '{}',
+              providerExecuted: true,
+              toolCallId: 'direct-provider-search',
+              toolName: 'google_search',
+              type: 'tool-call',
+            },
+            {
+              dynamic: true,
+              result: { results: [] },
+              toolCallId: 'direct-provider-search',
+              toolName: 'google_search',
+              type: 'tool-result',
+            },
+          ],
+          finishReason: { raw: 'tool_calls', unified: 'tool-calls' },
+          providerMetadata: { google: { serviceTier: 'PRIORITY' } },
+          usage: modelUsage(),
+          warnings: [],
+        },
+        {
+          content: [{ type: 'text', text: 'Completed direct generateText.' }],
+          finishReason: { raw: 'stop', unified: 'stop' },
+          usage: modelUsage(),
+          warnings: [],
+        },
+      ],
+    });
+
+    await generateText({
+      model,
+      prompt: PROMPT_SECRET,
+      stopWhen: stepCountIs(2),
+      telemetry: {
+        integrations: [telemetry],
+        isEnabled: true,
+        recordInputs: false,
+        recordOutputs: false,
+      },
+    });
+
+    const timeoutModel = new MockLanguageModelV4({
+      doGenerate: async ({ abortSignal }) => {
+        await new Promise<never>((_resolve, reject) => {
+          const stop = () => reject(abortSignal?.reason);
+          if (abortSignal?.aborted) stop();
+          else abortSignal?.addEventListener('abort', stop, { once: true });
+        });
+        throw new Error('Unreachable provider response.');
+      },
+    });
+
+    await expect(generateText({
+      model: timeoutModel,
+      prompt: PROMPT_SECRET,
+      telemetry: {
+        integrations: [telemetry],
+        isEnabled: true,
+        recordInputs: false,
+        recordOutputs: false,
+      },
+      timeout: 30,
+    })).rejects.toMatchObject({ name: 'TimeoutError' });
+
+    const dataset = database.readUsageDataset();
+    expect(dataset.steps[0]).toMatchObject({ serviceTier: 'priority' });
+    expect(toolRecord(dataset.toolCalls, 'direct-empty-tool')).toMatchObject({
+      outcome: 'invalid',
+      toolName: 'invalid-tool',
+    });
+    expect(toolRecord(dataset.toolCalls, 'direct-provider-search')).toMatchObject({
+      executionLocation: 'provider',
+      outcome: 'returned',
+      toolName: 'google_search',
+    });
+    expect(dataset.runs).toEqual([
+      expect.objectContaining({ status: 'completed' }),
+      expect.objectContaining({ errorKind: 'timeout', status: 'aborted' }),
+    ]);
+  });
+
+  it('records named invalid tool calls, service tiers, and stream provider error codes through the agent when content recording is disabled', async () => {
+    const database = createDatabase();
+    const sessionUsage = createSessionUsage(new Date('2026-08-31T12:20:00.000Z'));
+    const telemetry = createTelemetry(database, sessionUsage, '2026-08-31T12:20:00.000Z');
+    const onUsage = vi.fn();
+    const model = new MockLanguageModelV4({
+      doGenerate: [
+        {
+          content: [{
+            input: '{}',
+            toolCallId: 'unknown-name-tool-call',
+            toolName: INVALID_TOOL_NAME_SECRET,
+            type: 'tool-call',
+          }],
+          finishReason: { raw: 'tool_calls', unified: 'tool-calls' },
+          providerMetadata: { google: { serviceTier: 'FLEX' } },
+          usage: modelUsage(),
+          warnings: [],
+        },
+        {
+          content: [{ type: 'text', text: 'Recovered after invalid tool.' }],
+          finishReason: { raw: 'stop', unified: 'stop' },
+          usage: modelUsage(),
+          warnings: [],
+        },
+      ],
+    });
+    const agent = createFantasyFootballAgent({
+      enableWebTools: false,
+      identityRepository: false,
+      languageModel: model,
+      onUsage,
+      telemetryIntegrations: [telemetry],
+    });
+
+    await agent.generate({ prompt: PROMPT_SECRET });
+
+    const streamModel = new MockLanguageModelV4({
+      doStream: async () => ({
+        stream: new ReadableStream({
+          start(controller) {
+            controller.enqueue({ type: 'stream-start', warnings: [] });
+            controller.enqueue({ error: { statusCode: 504 }, type: 'error' });
+            controller.close();
+          },
+        }),
+      }),
+    });
+    const streamAgent = createFantasyFootballAgent({
+      enableWebTools: false,
+      identityRepository: false,
+      languageModel: streamModel,
+      telemetryIntegrations: [telemetry],
+    });
+    const streamResult = await streamAgent.stream({ prompt: PROMPT_SECRET });
+    for await (const _part of observeUsageStreamErrors(
+      streamResult.fullStream,
+      telemetry,
+    )) {
+      // Consume stream to completion.
+    }
+
+    const dataset = database.readUsageDataset();
+    expect(onUsage).toHaveBeenCalledOnce();
+    expect(dataset.steps[0]).toMatchObject({ serviceTier: 'flex' });
+    expect(toolRecord(dataset.toolCalls, 'unknown-name-tool-call')).toMatchObject({
+      outcome: 'invalid',
+      toolName: 'invalid-tool',
+    });
+    expect(dataset.runs[1]).toMatchObject({
+      errorKind: 'provider-timeout',
+      status: 'failed',
+    });
+    expect(savedUsageText(database)).not.toContain(INVALID_TOOL_NAME_SECRET);
   });
 });
 

@@ -18,6 +18,7 @@ import { pruneFantasyMessages } from './ai/context.js';
 import { bindToolRequestSignals } from './ai/request-signal.js';
 import { activeAiDevToolsTelemetry } from './ai/devtools.js';
 import { judgmentTelemetry } from './ai/judgment.js';
+import { usageLifecycleCallbacks } from './usage/telemetry.js';
 import {
   createProviderLanguageModel,
   ModelProviderConfigurationError,
@@ -193,7 +194,6 @@ export function createFantasyFootballAgent(
         } : {}),
       };
     },
-    onEnd: ({ usage }) => options.onUsage?.(usage),
     ...agentTelemetry(options, 'seb.research'),
     tools,
     stopWhen: isStepCount(MAX_AGENT_STEPS),
@@ -220,7 +220,6 @@ export function createFantasyFootballAnalysisAgent(
         : {}),
       instructions: analysisRuntimeInstructions(options),
     }),
-    onEnd: ({ usage }) => options.onUsage?.(usage),
     ...agentTelemetry(options, 'seb.formatter'),
   });
 }
@@ -228,13 +227,7 @@ export function createFantasyFootballAnalysisAgent(
 function agentTelemetry(
   options: FantasyFootballAgentOptions,
   defaultFunctionId: string,
-): { telemetry: {
-  functionId: string;
-  integrations: Telemetry[];
-  isEnabled: true;
-  recordInputs: boolean;
-  recordOutputs: boolean;
-} } | Record<string, never> {
+) {
   const devTools = activeAiDevToolsTelemetry();
   const judgment = judgmentTelemetry();
   const integrations = [
@@ -242,13 +235,26 @@ function agentTelemetry(
     ...judgment,
     ...(options.telemetryIntegrations ?? []),
   ];
-  if (integrations.length === 0) return {};
+  const onUsageEnd = options.onUsage
+    ? (event: unknown) => {
+        const usage = (event as {
+          usage?: Parameters<NonNullable<FantasyFootballAgentOptions['onUsage']>>[0];
+        })?.usage;
+        if (usage) options.onUsage?.(usage);
+      }
+    : undefined;
+  if (integrations.length === 0) {
+    return onUsageEnd ? { onEnd: onUsageEnd } : {};
+  }
   const recordContent = devTools.length > 0 || judgment.length > 0;
   return {
+    ...(recordContent
+      ? (onUsageEnd ? { onEnd: onUsageEnd } : {})
+      : usageLifecycleCallbacks(integrations, onUsageEnd)),
     telemetry: {
       functionId: options.telemetryFunctionId ?? defaultFunctionId,
       integrations,
-      isEnabled: true,
+      isEnabled: true as const,
       recordInputs: recordContent,
       recordOutputs: recordContent,
     },

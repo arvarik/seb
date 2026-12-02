@@ -41,6 +41,7 @@ import { normalizeWebUrl } from './sources.js';
 import { resolveSetupCredentialsPath } from './setup/credentials.js';
 import {
   SebUsageTelemetry,
+  usageLifecycleCallbacks,
   type SebUsageTelemetryOptions,
 } from './usage/telemetry.js';
 
@@ -736,6 +737,7 @@ async function sendModelProviderTest(
         : { activeTools: [], toolChoice: 'none' },
     stopWhen: stepCountIs(3),
     abortSignal: signal,
+    ...verificationStreamCallbacks(telemetry),
     telemetry,
     toolChoice: modelProvider.provider === 'anthropic'
       ? 'auto'
@@ -795,6 +797,7 @@ async function sendGeminiTest(
         : { activeTools: [], toolChoice: 'none' },
     stopWhen: stepCountIs(3),
     abortSignal: signal,
+    ...verificationStreamCallbacks(telemetry),
     telemetry,
     toolChoice: { toolName: 'verifyLocalTool', type: 'tool' },
   });
@@ -834,6 +837,7 @@ async function sendGeminiTest(
     ].join(' '),
     maxOutputTokens: 1_024,
     abortSignal: signal,
+    ...verificationGenerateCallbacks(telemetry),
     telemetry,
   });
   const hasValidWebSource = searchResult.sources.some(
@@ -849,6 +853,24 @@ async function sendGeminiTest(
       'Gemini Google Search returned no valid web source.',
     );
   }
+}
+
+function verificationStreamCallbacks(telemetry: TelemetryOptions) {
+  if (telemetry.recordInputs !== false && telemetry.recordOutputs !== false) {
+    return {};
+  }
+  const integrations = Array.isArray(telemetry.integrations)
+    ? telemetry.integrations
+    : telemetry.integrations
+    ? [telemetry.integrations]
+    : [];
+  return usageLifecycleCallbacks(integrations);
+}
+
+function verificationGenerateCallbacks(telemetry: TelemetryOptions) {
+  const { onAbort: _onAbort, onError: _onError, ...callbacks } =
+    verificationStreamCallbacks(telemetry);
+  return callbacks;
 }
 
 function requestSignalWithTimeout(

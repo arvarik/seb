@@ -268,6 +268,29 @@ describe('interactive presentation', () => {
 
     expect(output).toContain(`\x1b]8;;${url}\x07`);
     expect(stripAnsi(output)).toBe('↗ report');
+
+    const wikiUrl = 'https://en.wikipedia.org/wiki/Foo_(bar)_baz_(qux)';
+    const wikiOutput = renderAnalysisText(`![chart](${wikiUrl})`, theme);
+    expect(wikiOutput).toContain(`\x1b]8;;${wikiUrl}\x07`);
+    expect(stripAnsi(wikiOutput)).toBe('↗ Image: chart');
+  });
+
+  it('handles adversarial unclosed link inputs in linear time without ReDoS', () => {
+    const theme = createTheme({ NO_COLOR: '1' });
+    const inputs = [
+      `[\\](http://${'!'.repeat(10_000)}`,
+      `[\\\\](http://${'!'.repeat(10_000)}`,
+      `${'['.repeat(10_000)}](http://${'!'.repeat(10_000)}`,
+      '[a](http://'.repeat(2_000),
+      '<http://'.repeat(2_000),
+    ];
+
+    const startedAt = performance.now();
+    for (const input of inputs) {
+      const rendered = renderAnalysisText(input, theme, 200);
+      expect(rendered.length).toBeGreaterThan(0);
+    }
+    expect(performance.now() - startedAt).toBeLessThan(500);
   });
 
   it('rejects unsafe terminal link targets', () => {

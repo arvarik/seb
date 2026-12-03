@@ -7,7 +7,6 @@ import {
 import { paint, symbol, type SebTheme } from './theme.js';
 
 const ANSI_PATTERN = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))/gu;
-const INLINE_LINK_PATTERN = /(!?)\[([^\]]+)\]\((?:<([^>\s]+)>|(https?:\/\/(?:[^()\s<>\x1b]+|\([^()\s<>\x1b]*\))+))\)|<(https?:\/\/[^>\s]+)>|(https?:\/\/[^\s<>\x1b]+)/gu;
 const TERMINAL_LINK_PATTERN = /\x1b\]8;;([^\x07\x1b]*)(?:\x07|\x1b\\)([\s\S]*?)\x1b\]8;;(?:\x07|\x1b\\)/gu;
 const TERMINAL_CONTROL_PATTERN = /^\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))/u;
 const GRAPHEME_SEGMENTER = new Intl.Segmenter('en', { granularity: 'grapheme' });
@@ -699,29 +698,202 @@ function inlineMarkup(
   let output = value.replace(/\\([\\`*_[\]{}()#+.!~>|-])/gu,
     (_match, character: string) => protect(character));
   output = protectCodeSpans(output, theme, protect);
-  output = output.replace(INLINE_LINK_PATTERN,
-    (
-      _match,
-      image: string | undefined,
-      label: string | undefined,
-      angleUrl: string | undefined,
-      markdownUrl: string | undefined,
-      autolinkUrl: string | undefined,
-      bareUrl: string | undefined,
-    ) => {
-      const candidate = angleUrl ?? markdownUrl ?? autolinkUrl ?? bareUrl ?? '';
-      const { trailing, url } = bareUrl ? trimBareUrl(candidate) : { trailing: '', url: candidate };
-      const display = label
-        ? applyInlineStyles(transform(label), theme, protect)
-        : url;
-      const prefix = label
-        ? `${symbol(theme, 'source')} ${image ? 'Image: ' : ''}`
-        : '';
-      const link = !theme.links && !label ? url : terminalLink(display, url, theme.links);
-      return protect(`${prefix}${link}${trailing}`);
-    });
+  output = replaceInlineLinks(output, ({ image, isBareUrl, label, url }) => {
+    const { trailing, url: trimmedUrl } = isBareUrl
+      ? trimBareUrl(url)
+      : { trailing: '', url };
+    const display = label
+      ? applyInlineStyles(transform(label), theme, protect)
+      : trimmedUrl;
+    const prefix = label
+      ? `${symbol(theme, 'source')} ${image ? 'Image: ' : ''}`
+      : '';
+    const link = !theme.links && !label
+      ? trimmedUrl
+      : terminalLink(display, trimmedUrl, theme.links);
+    return protect(`${prefix}${link}${trailing}`);
+  });
   output = applyInlineStyles(transform(output), theme, protect);
   return restoreInlineTokens(output, tokens);
+}
+
+interface InlineLinkMatch {
+  end: number;
+  image: string;
+  isBareUrl: boolean;
+  label?: string;
+  url: string;
+}
+
+interface MarkdownDestination {
+  end: number;
+  url: string;
+}
+
+function replaceInlineLinks(
+  value: string,
+  render: (match: InlineLinkMatch) => string,
+): string {
+  let output = '';
+  let cursor = 0;
+  let index = 0;
+  let nextCloseBracket = -2;
+  let cachedDestinationEnd = -1;
+  let cachedDestinationResult: MarkdownDestination | null = null;
+  let autolinkBlockedUntil = -1;
+
+  while (index < value.length) {
+    const ch = value[index] ?? '';
+    if (ch === '[' || (ch === '!' && value[index + 1] === '[')) {
+      const image = ch === '!' ? '!' : '';
+      const labelStart = index + image.length + 1;
+      if (nextCloseBracket !== -1 && labelStart > nextCloseBracket) {
+        nextCloseBracket = value.indexOf(']', labelStart);
+      }
+      const labelEnd = nextCloseBracket;
+      if (labelEnd > labelStart && value[labelEnd + 1] === '(') {
+        if (cachedDestinationEnd !== labelEnd) {
+          cachedDestinationEnd = labelEnd;
+          cachedDestinationResult = parseMarkdownLinkDestination(value, labelEnd + 1);
+        }
+        const destination = cachedDestinationResult;
+        if (destination) {
+          output += value.slice(cursor, index);
+          output += render({
+            end: destination.end,
+            image,
+            isBareUrl: false,
+            label: value.slice(labelStart, labelEnd),
+            url: destination.url,
+          });
+          cursor = destination.end;
+          index = destination.end;
+          continue;
+        }
+      }
+      index += 1;
+      continue;
+    }
+
+    if (ch === '<') {
+      const schemeLength = httpSchemeLength(value, index + 1);
+      if (schemeLength > 0 && index >= autolinkBlockedUntil) {
+        const end = scanAngleBracketEnd(value, index + 1 + schemeLength);
+        if (end > index + 1 + schemeLength && value[end] === '>') {
+          output += value.slice(cursor, index);
+          output += render({
+            end: end + 1,
+            image: '',
+            isBareUrl: false,
+            url: value.slice(index + 1, end),
+          });
+          cursor = end + 1;
+          index = end + 1;
+          continue;
+        }
+        autolinkBlockedUntil = end;
+      }
+      index += 1;
+      continue;
+    }
+
+    const bareSchemeLength = httpSchemeLength(value, index);
+    if (bareSchemeLength > 0) {
+      let end = index + bareSchemeLength;
+      while (end < value.length && isBareUrlChar(value[end] ?? '')) {
+        end += 1;
+      }
+      if (end > index + bareSchemeLength) {
+        output += value.slice(cursor, index);
+        output += render({
+          end,
+          image: '',
+          isBareUrl: true,
+          url: value.slice(index, end),
+        });
+        cursor = end;
+        index = end;
+        continue;
+      }
+    }
+
+    index += 1;
+  }
+
+  return cursor === 0 ? value : `${output}${value.slice(cursor)}`;
+}
+
+function parseMarkdownLinkDestination(
+  value: string,
+  openParenIndex: number,
+): MarkdownDestination | null {
+  const start = openParenIndex + 1;
+  if (start >= value.length) return null;
+
+  if (value[start] === '<') {
+    const end = scanAngleBracketEnd(value, start + 1);
+    if (end > start + 1 && value[end] === '>' && value[end + 1] === ')') {
+      return { end: end + 2, url: value.slice(start + 1, end) };
+    }
+    return null;
+  }
+
+  const schemeLength = httpSchemeLength(value, start);
+  if (schemeLength === 0) return null;
+  const tailStart = start + schemeLength;
+  let pos = tailStart;
+
+  while (pos < value.length) {
+    const current = value[pos] ?? '';
+    if (current === ')') {
+      return pos > tailStart ? { end: pos + 1, url: value.slice(start, pos) } : null;
+    }
+    if (current === '(') {
+      let inner = pos + 1;
+      while (inner < value.length && isMarkdownUrlChar(value[inner] ?? '')) {
+        inner += 1;
+      }
+      if (inner < value.length && value[inner] === ')') {
+        pos = inner + 1;
+        continue;
+      }
+      return null;
+    }
+    if (isMarkdownUrlChar(current)) {
+      pos += 1;
+      continue;
+    }
+    return null;
+  }
+  return null;
+}
+
+function scanAngleBracketEnd(value: string, start: number): number {
+  let end = start;
+  while (end < value.length) {
+    const current = value[end] ?? '';
+    if (current === '>' || isWhitespaceChar(current)) break;
+    end += 1;
+  }
+  return end;
+}
+
+function httpSchemeLength(value: string, index: number): number {
+  if (value.startsWith('https://', index)) return 8;
+  if (value.startsWith('http://', index)) return 7;
+  return 0;
+}
+
+function isWhitespaceChar(ch: string): boolean {
+  return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || /\s/u.test(ch);
+}
+
+function isBareUrlChar(ch: string): boolean {
+  return ch !== '<' && ch !== '>' && ch !== '\x1b' && !isWhitespaceChar(ch);
+}
+
+function isMarkdownUrlChar(ch: string): boolean {
+  return ch !== '(' && ch !== ')' && isBareUrlChar(ch);
 }
 
 function protectCodeSpans(

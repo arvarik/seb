@@ -102,7 +102,7 @@ function appendList(target: string[], title: string, values: readonly string[]):
 }
 
 function escapeTable(value: string): string {
-  return value.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
+  return value.replace(/\\/gu, '\\\\').replace(/\|/gu, '\\|').replace(/\s+/gu, ' ').trim();
 }
 
 function formatMetric(value: string | number, unit: string | null): string {

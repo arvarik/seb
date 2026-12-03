@@ -82,8 +82,10 @@ const FACTUAL_FOLLOW_UP =
   /^(?:and\s+|or\s+)?(?:when|where|why|how\s+(?:many|much|did|does|do)|what\s+(?:time|is|are|was|were))\b/iu;
 const ANAPHORIC_DECISION_REFERENCE =
   /\b(?:him|her|them|both|either|neither|which\s+one|that\s+trade|this\s+trade|instead)\b/iu;
-const HAS_RECOMMENDATION_VERDICT =
-  /(?:^|\n)\s*(?:#+\s*decision\b|\*{0,2}recommendation\*{0,2}\s*:|(?:[-*•]\s+|\d+\.\s+)?\*{0,2}(?:start|sit|bench|add|drop|claim|pick\s*up|accept|decline)\*{0,2}\s+(?!(?:times?|spots?|slots?|points|scoring|rate|rates|off|a|an|the|your|my|our|their|his|her|this|that|over|process|lineup|week)\b)[A-Z])|(?:,\s*(?:so\s+)?|;\s*|[.!?]\s+|\s+[-–—]\s*|\b(?:i'?d|we'?d)\s+)\*{0,2}(?:start|sit|bench|add|drop|claim|pick\s*up|accept|decline)\*{0,2}\s+(?!(?:times?|spots?|slots?|points|scoring|rate|rates|off|a|an|the|your|my|our|their|his|her|this|that|over|process|lineup|week)\b)[A-Z]|\b(?:i|we)\s+(?:would\s+)?(?:recommend|suggest|advise)\s+(?:starting|sitting|benching|adding|dropping|claiming|trading|accepting|declining)\b|\byou\s+should\s+(?:start|sit|bench|add|drop|claim|pick\s*up|trade|accept|decline)\b/imu;
+const LINE_START_VERDICT_PATTERN =
+  /^(?:#+\s*decision\b|\*{0,2}recommendation\*{0,2}\s*:|(?:[-*•]\s+|\d+\.\s+)?\*{0,2}(?:start|sit|bench|add|drop|claim|pick\s*up|accept|decline)\*{0,2}\s+(?!(?:times?|spots?|slots?|points|scoring|rate|rates|off|a|an|the|your|my|our|their|his|her|this|that|over|process|lineup|week)\b)[A-Z])/iu;
+const INLINE_RECOMMENDATION_VERDICT =
+  /(?:,\s*(?:so\s+)?|;\s*|[.!?]\s+|(?<=\s)[-–—]\s*|\b(?:i'?d|we'?d)\s+)\*{0,2}(?:start|sit|bench|add|drop|claim|pick\s*up|accept|decline)\*{0,2}\s+(?!(?:times?|spots?|slots?|points|scoring|rate|rates|off|a|an|the|your|my|our|their|his|her|this|that|over|process|lineup|week)\b)[A-Z]|\b(?:i|we)\s+(?:would\s+)?(?:recommend|suggest|advise)\s+(?:starting|sitting|benching|adding|dropping|claiming|trading|accepting|declining)\b|\byou\s+should\s+(?:start|sit|bench|add|drop|claim|pick\s*up|trade|accept|decline)\b/iu;
 const EXPLICIT_UNAVAILABLE_STATEMENT =
   /\b(?:decision\s+is\s+unavailable|can(?:'t|not)\s+(?:make|give|provide|pick|choose|select|compare)\b[\s\S]{0,60}\b(?:recommendation|decision|winner|starter|slot)\b|cannot\s+verify\s+current\s+reporting|withholding\s+(?:a\s+|the\s+)?recommendation|(?:(?:does\s+not|doesn'?t)\s+have\s+a|(?:has|is)\s+no)\s+[a-z0-9_-]+\s+slot\b)\b/iu;
 const EXPLICIT_ALL_OPTIONS_REFUSAL =
@@ -210,7 +212,7 @@ export function buildFreeformRecommendationEvidence(input: {
 
 export function answerWithholdsOrClarifies(answer: string): boolean {
   const trimmed = answer.trim();
-  if (!trimmed || HAS_RECOMMENDATION_VERDICT.test(trimmed)) return false;
+  if (!trimmed || hasRecommendationVerdict(trimmed)) return false;
   if (
     EXPLICIT_UNAVAILABLE_STATEMENT.test(trimmed) ||
     (EXPLICIT_ALL_OPTIONS_REFUSAL.test(trimmed) && !hasPositiveActionEndorsement(trimmed))
@@ -224,6 +226,28 @@ export function answerWithholdsOrClarifies(answer: string): boolean {
     return true;
   }
   return trimmed.includes('?') && trimmed.length <= 1_200;
+}
+
+function hasRecommendationVerdict(trimmed: string): boolean {
+  if (LINE_START_VERDICT_PATTERN.test(trimmed) || INLINE_RECOMMENDATION_VERDICT.test(trimmed)) {
+    return true;
+  }
+  let index = 0;
+  while (index < trimmed.length) {
+    const ch = trimmed[index];
+    if (ch === '\n' || ch === '\r' || ch === '\u2028' || ch === '\u2029') {
+      index += 1;
+      while (index < trimmed.length && /\s/u.test(trimmed[index] ?? '')) {
+        index += 1;
+      }
+      if (index < trimmed.length && LINE_START_VERDICT_PATTERN.test(trimmed.slice(index))) {
+        return true;
+      }
+    } else {
+      index += 1;
+    }
+  }
+  return false;
 }
 
 export function buildRecommendationRecoveryPrompt(input: {

@@ -72,7 +72,7 @@ export class PlayerProjectionService {
 
   async project(request: PlayerProjectionRequest): Promise<ScoringAwarePlayerProjection> {
     throwIfRequestAborted();
-    const team = this.teams.resolve(request.playerName.replace(/\s+(?:D\/ST|DST|DEF|defense)$/iu, ''));
+    const team = this.teams.resolve(stripTrailingDefenseSuffix(request.playerName));
     const subjectKey = team.status === 'resolved'
       ? `DEF:${team.identity.code}`
       : normalizeName(request.playerName);
@@ -614,4 +614,19 @@ function computeForecastDiff(
     previousAsOf,
     previousExpectedPoints: prev.expectedPoints,
   };
+}
+
+const DEFENSE_SUFFIXES = ['defense', 'd/st', 'dst', 'def'] as const;
+
+export function stripTrailingDefenseSuffix(playerName: string): string {
+  const tail = playerName.slice(-7).toLowerCase();
+  for (const suffix of DEFENSE_SUFFIXES) {
+    if (tail.endsWith(suffix) && playerName.length > suffix.length) {
+      const boundary = playerName.length - suffix.length;
+      if (/\s/u.test(playerName[boundary - 1] ?? '')) {
+        return playerName.slice(0, boundary).trimEnd();
+      }
+    }
+  }
+  return playerName;
 }

@@ -834,6 +834,20 @@ describe('usage analytics', () => {
       source: 'seb-local-telemetry',
     });
   });
+
+  it('escapes backslashes before pipes in stats table cells', () => {
+    const report = analyzeUsage(dataset({
+      runs: [run()],
+      toolCalls: [
+        tool({ toolCallId: 'tool-call-1', toolName: 'foo\\|bar' }),
+        tool({ toolCallId: 'tool-call-2', toolName: 'a\\b|c' }),
+      ],
+    }), TEST_WINDOW, GENERATED_AT);
+
+    const stats = formatStatsReport(report);
+    expect(stats).toContain('| foo\\\\\\|bar | 1 |');
+    expect(stats).toContain('| a\\\\b\\|c | 1 |');
+  });
 });
 
 function dataset(overrides: Partial<UsageDataset> = {}): UsageDataset {

@@ -1145,5 +1145,5 @@ function formatNumber(value: number): string {
 }
 
 function escapeTable(value: string): string {
-  return value.replace(/\|/gu, '\\|').replace(/\r?\n/gu, ' ');
+  return value.replace(/\\/gu, '\\\\').replace(/\|/gu, '\\|').replace(/\r?\n/gu, ' ');
 }

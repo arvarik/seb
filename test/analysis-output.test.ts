@@ -33,4 +33,30 @@ describe('formatFantasyAnalysis formatting', () => {
     expect(formatted).toContain('- First line second line third');
     expect(formatted).toContain('- Risk A Risk B');
   });
+
+  it('escapes backslashes before pipes in metrics table cells', () => {
+    const analysis: FantasyAnalysis = {
+      schemaVersion: 1,
+      kind: 'player',
+      subject: 'Example Player',
+      summary: 'Summary line.',
+      recommendation: null,
+      confidence: {
+        level: 'high',
+        score: 0.9,
+        rationale: 'Clear.',
+      },
+      metrics: [
+        { name: 'foo\\|bar', value: 'a\\b|c', unit: null, context: 'foo\\|bar and a\\b|c' },
+      ],
+      strengths: [],
+      weaknesses: [],
+      risks: [],
+      assumptions: [],
+      limitations: [],
+    };
+
+    const formatted = formatFantasyAnalysis(analysis);
+    expect(formatted).toContain('| foo\\\\\\|bar | a\\\\b\\|c | foo\\\\\\|bar and a\\\\b\\|c |');
+  });
 });

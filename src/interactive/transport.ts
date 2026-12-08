@@ -14,6 +14,7 @@ import {
 } from 'ai';
 
 import type { createFantasyFootballAgent } from '../agent.js';
+import { compactsOlderTurns } from '../ai/context.js';
 import { traceJudgmentStream } from '../ai/judgment.js';
 import {
   runWithRequestSignal,
@@ -432,7 +433,14 @@ export class SebInteractiveTransport implements ChatTransport<UIMessage> {
         }],
       },
     ];
-    return this.delegate.sendMessages({ ...options, messages: recoveryMessages });
+    // The draft and the check prompt are scaffolding. The chat history never keeps them,
+    // so the recovery run is its own message history and needs its own conversation ID.
+    return traceJudgmentStream({
+      name: 'seb.interactive.recovery',
+      sessionId: options.chatId,
+      conversationId: `${options.chatId}:recovery:${randomUUID()}`,
+      input: [{ role: 'user', content: question }],
+    }, () => this.delegate.sendMessages({ ...options, messages: recoveryMessages }));
   }
 
   private recentVerifiedEvidence(
@@ -563,8 +571,9 @@ export class SebInteractiveTransport implements ChatTransport<UIMessage> {
       if (message.role === 'user' || turns.length === 0) turns.push([message]);
       else turns.at(-1)?.push(message);
     }
+    const compact = compactsOlderTurns(this.options.environment);
     const compactedTurns = turns.map((turn, index) =>
-      index === turns.length - 1 ? turn : compactOlderTurnToolParts(turn),
+      compact && index !== turns.length - 1 ? compactOlderTurnToolParts(turn) : turn,
     );
     const selectedIndices: number[] = [];
     let remaining = MODEL_CONTEXT_CHARACTER_LIMIT;

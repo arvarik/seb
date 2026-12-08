@@ -123,6 +123,25 @@ describe('Judgment session attributes on exported spans', () => {
     expect(exporter.getFinishedSpans().every((span) => span.attributes['judgment.session_id'] === 'stream-session')).toBe(true);
   });
 
+  it('gives a nested stream its own conversation ID and keeps the session ID', async () => {
+    await module.traceJudgmentOperation({ name: 'turn', sessionId: 'chat', input: 'Question' }, async () => {
+      await runModelWithTool();
+      const nested = await module.traceJudgmentStream(
+        { name: 'recovery', sessionId: 'chat', conversationId: 'chat:recovery:1', input: 'Check' },
+        async () => new ReadableStream<UIMessageChunk>({
+          async pull(controller) { await runModelWithTool(); controller.close(); },
+        }, { highWaterMark: 0 }),
+      );
+      expect((await nested.getReader().read()).done).toBe(true);
+    });
+    const spans = exporter.getFinishedSpans();
+    const chats = spans.filter((span) => span.attributes['gen_ai.operation.name'] === 'chat');
+    const idCounts = Object.fromEntries([...new Set(chats.map((span) => String(span.attributes['gen_ai.conversation.id'])))]
+      .map((id) => [id, chats.filter((span) => span.attributes['gen_ai.conversation.id'] === id).length]));
+    expect(idCounts).toEqual({ chat: 2, 'chat:recovery:1': 2 });
+    expect(spans.every((span) => span.attributes['judgment.session_id'] === 'chat')).toBe(true);
+  });
+
   it('keeps provider-executed tool spans inside parent chat timing and enriches grounded web sources', async () => {
     const model = new MockLanguageModelV4({
       doGenerate: [{
@@ -160,9 +179,9 @@ describe('Judgment session attributes on exported spans', () => {
             url: 'https://www.nbcsports.com/nfl/amon-ra-update',
             title: 'St. Brown expected back at practice Thursday',
           },
-          { type: 'text', text: 'Amon-Ra St. Brown is expected back Thursday.' },
+          { type: 'tool-call', toolCallId: 'lookup', toolName: 'lookup', input: '{}' },
         ],
-        finishReason: { unified: 'stop', raw: undefined },
+        finishReason: { unified: 'tool-calls', raw: undefined },
         providerMetadata: {
           google: {
             groundingMetadata: {
@@ -175,6 +194,11 @@ describe('Judgment session attributes on exported spans', () => {
         },
         usage,
         warnings: [],
+      }, {
+        content: [{ type: 'text', text: 'Amon-Ra St. Brown is expected back Thursday.' }],
+        finishReason: { unified: 'stop', raw: undefined },
+        usage,
+        warnings: [],
       }],
     });
     await module.traceJudgmentOperation(
@@ -183,6 +207,8 @@ describe('Judgment session attributes on exported spans', () => {
         const res = await generateText({
           model,
           prompt: 'St. Brown update?',
+          stopWhen: stepCountIs(3),
+          tools: { lookup: tool({ inputSchema: z.object({}), execute: async () => 'result' }) },
           telemetry: { isEnabled: true, integrations: [...module.judgmentTelemetry()] },
         });
         expect(res.text).toContain('Amon-Ra');
@@ -206,6 +232,19 @@ describe('Judgment session attributes on exported spans', () => {
     expect(recordedOutput).toContain('webSearchQueries');
     expect(recordedOutput).not.toContain('<style>');
     expect(recordedOutput).not.toContain('searchEntryPoint');
+    // Judgment compares each call's recorded output with the next call's recorded input.
+    const [first, second] = spans
+      .filter((span) => span.attributes['gen_ai.operation.name'] === 'chat')
+      .sort((a, b) => toNs(a.startTime) < toNs(b.startTime) ? -1 : 1);
+    const searchResponse = (attribute: unknown, role: 'assistant' | 'tool'): unknown =>
+      (JSON.parse(String(attribute)) as Array<{ role: string; parts: Array<{ id?: string; response?: unknown }> }>)
+        .filter((message) => message.role === role)
+        .flatMap((message) => message.parts)
+        .find((part) => part.id === 'search-1' && part.response !== undefined)?.response;
+    const replayed = searchResponse(second!.attributes['gen_ai.input.messages'], 'tool')
+      ?? searchResponse(second!.attributes['gen_ai.input.messages'], 'assistant');
+    expect(replayed).toBeDefined();
+    expect(replayed).toEqual(searchResponse(first!.attributes['gen_ai.output.messages'], 'assistant'));
     const codeSpan = spans.find((span) => span.name === 'execute_tool code_execution');
     expect(String(codeSpan?.attributes['gen_ai.tool.call.result'] ?? '')).not.toContain('webSearchQueries');
   });

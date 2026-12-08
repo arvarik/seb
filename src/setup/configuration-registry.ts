@@ -27,6 +27,7 @@ export const CONFIGURATION_SETTINGS: readonly SettingDefinition[] = [
     { name: `${prefix}_MODEL`, label: `${provider} model`, group: 'Models', kind: 'model', defaultValue: model, provider, field: 'model' },
     { name: `${prefix}_FALLBACK_MODEL`, label: `${provider} fallback model`, group: 'Models', kind: 'model', defaultValue: fallback, provider, field: 'fallbackModel' },
   ]),
+  { name: 'SEB_COMPACT_OLDER_TURNS', label: "Compact older turns' tool results to save context", group: 'Models', kind: 'boolean', defaultValue: 'true' },
   { name: 'SEB_JUDGMENT_TRACING', label: 'Export prompts, answers, and tool data to Judgment', group: 'Judgment', kind: 'boolean', defaultValue: 'false' },
   { name: 'JUDGMENT_API_KEY', label: 'Judgment API key', group: 'Judgment', secret: true },
   { name: 'JUDGMENT_ORG_ID', label: 'Judgment organization ID', group: 'Judgment', kind: 'uuid' },

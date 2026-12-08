@@ -3,9 +3,21 @@ import { pruneMessages, type ModelMessage } from 'ai';
 const COMPACTED_TOOL_RECEIPT_PREFIX =
   '[Verified tool calls in this turn (outputs compacted): ';
 
+/**
+ * SEB_COMPACT_OLDER_TURNS=false keeps every older turn whole. Only the oldest whole turns
+ * leave the history. Judgment Conversation Health flags tool results removed inside the history.
+ */
+export function compactsOlderTurns(environment: NodeJS.ProcessEnv = process.env): boolean {
+  return !['0', 'false', 'off', 'no'].includes(
+    environment.SEB_COMPACT_OLDER_TURNS?.trim().toLowerCase() ?? '',
+  );
+}
+
 export function pruneFantasyMessages(
   messages: readonly ModelMessage[],
+  environment: NodeJS.ProcessEnv = process.env,
 ): ModelMessage[] {
+  if (!compactsOlderTurns(environment)) return [...messages];
   const turnStart = messages.findLastIndex((message) => message.role === 'user');
   // Keep the active turn intact, including provider signatures and early research.
   // Removing a tool pair here makes the model repeat work and can break continuation.

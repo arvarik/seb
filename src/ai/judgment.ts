@@ -49,10 +49,13 @@ async function initialize(environment: NodeJS.ProcessEnv): Promise<void> {
     // Dynamic imports keep the SDK and its side effects out of default startup.
     const { Tracer } = await import('judgeval');
     const { OpenTelemetry } = await import('@ai-sdk/otel');
+    const deployment = environment.NODE_ENV?.trim();
     const configured = await Tracer.init({
       projectName: 'seb',
       apiKey: environment.JUDGMENT_API_KEY,
       organizationId: environment.JUDGMENT_ORG_ID,
+      // Tag traces with NODE_ENV (the Docker image sets production). Unset stays "No environment".
+      ...(deployment ? { environment: deployment } : {}),
     });
     tracer = Tracer;
     if (!configured.projectId) {
@@ -66,7 +69,10 @@ async function initialize(environment: NodeJS.ProcessEnv): Promise<void> {
       usage: true,
       enrichSpan: () => {
         const state = currentTrace.getStore();
-        return state ? { 'judgment.session_id': state.sessionId } : undefined;
+        // Conversation View and conversation judges need gen_ai.conversation.id on model calls.
+        return state
+          ? { 'judgment.session_id': state.sessionId, 'gen_ai.conversation.id': state.sessionId }
+          : undefined;
       },
     });
     if (typeof telemetry.onLanguageModelCallEnd === 'function') {

@@ -268,6 +268,18 @@ describe('AI SDK feature integration', () => {
     );
   });
 
+  it('keeps every older tool exchange when SEB_COMPACT_OLDER_TURNS is false', () => {
+    const messages: ModelMessage[] = [
+      { role: 'user', content: 'Check Week 7 projections.' },
+      { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'kept-call', toolName: 'projectPlayer', input: {} }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'kept-call', toolName: 'projectPlayer', output: { type: 'json', value: { expectedPoints: 18.4 } } }] },
+      ...Array.from({ length: 7 }, (_, index): ModelMessage => ({ role: 'user', content: `Follow-up ${index + 1}` })),
+    ];
+
+    expect(pruneFantasyMessages(messages, { SEB_COMPACT_OLDER_TURNS: 'false' })).toEqual(messages);
+    expect(JSON.stringify(pruneFantasyMessages(messages, {}))).not.toContain('kept-call');
+  });
+
   it('retains early tool results throughout the active turn', async () => {
     const toolSteps = Array.from({ length: 4 }, (_, index) => ({
       content: [{

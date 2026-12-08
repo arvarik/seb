@@ -11,12 +11,15 @@ type Span = NonNullable<ReturnType<TracerClass['getCurrentSpan']>>;
 interface TraceState {
   span: Span;
   sessionId: string;
+  conversationId: string;
   output: string;
   failure: string | undefined;
 }
 
 interface TraceOptions {
   attributes?: Record<string, string | number | boolean | undefined> | undefined;
+  /** Names one message history. Defaults to sessionId. Set it when a run does not continue the session's history. */
+  conversationId?: string | undefined;
   name: string;
   sessionId: string;
   input: unknown;
@@ -24,6 +27,10 @@ interface TraceOptions {
 
 const currentTrace = new AsyncLocalStorage<TraceState>();
 const MAX_OUTPUT_CHARACTERS = 128_000;
+const MAX_REMEMBERED_TOOL_OUTPUTS = 256;
+// Provider-executed tool results as recorded in model output, by tool call ID.
+// The next call replays the SDK's raw result, so the recorded input must show the same value.
+const recordedToolOutputs = new Map<string, unknown>();
 let initialization: Promise<void> | undefined;
 let tracer: TracerClass | undefined;
 let otelTracer: ReturnType<TracerClass['getOTELTracer']> | undefined;
@@ -71,7 +78,7 @@ async function initialize(environment: NodeJS.ProcessEnv): Promise<void> {
         const state = currentTrace.getStore();
         // Conversation View and conversation judges need gen_ai.conversation.id on model calls.
         return state
-          ? { 'judgment.session_id': state.sessionId, 'gen_ai.conversation.id': state.sessionId }
+          ? { 'judgment.session_id': state.sessionId, 'gen_ai.conversation.id': state.conversationId }
           : undefined;
       },
     });
@@ -79,6 +86,12 @@ async function initialize(environment: NodeJS.ProcessEnv): Promise<void> {
       const onModelEnd = telemetry.onLanguageModelCallEnd.bind(telemetry);
       telemetry.onLanguageModelCallEnd = (event) => {
         onModelEnd(enrichProviderExecutedToolOutputs(event));
+      };
+    }
+    if (typeof telemetry.onLanguageModelCallStart === 'function') {
+      const onModelStart = telemetry.onLanguageModelCallStart.bind(telemetry);
+      telemetry.onLanguageModelCallStart = (event) => {
+        onModelStart(replayRecordedToolOutputs(event));
       };
     }
     const onStepEnd = telemetry.onStepEnd.bind(telemetry);
@@ -236,7 +249,13 @@ function startTrace(sdk: TracerClass, span: Span, options: TraceOptions): TraceS
       }
     }
   }
-  return { span, sessionId: options.sessionId, output: '', failure: undefined };
+  return {
+    span,
+    sessionId: options.sessionId,
+    conversationId: options.conversationId ?? options.sessionId,
+    output: '',
+    failure: undefined,
+  };
 }
 
 async function endTrace(sdk: TracerClass, state: TraceState): Promise<void> {
@@ -381,17 +400,42 @@ function enrichProviderExecutedToolOutputs<
     if (hadStyleWidget) delete raw.search_suggestions;
     if (!hadStyleWidget && sources.length === 0 && groundingMetadata === undefined) return part;
     changed = true;
-    return {
-      ...part,
-      output: {
-        ...raw,
-        ...(sources.length > 0 ? { sources } : {}),
-        ...(groundingMetadata !== undefined ? { groundingMetadata } : {}),
-      },
+    const output = {
+      ...raw,
+      ...(sources.length > 0 ? { sources } : {}),
+      ...(groundingMetadata !== undefined ? { groundingMetadata } : {}),
     };
+    recordedToolOutputs.set(part.toolCallId, output);
+    if (recordedToolOutputs.size > MAX_REMEMBERED_TOOL_OUTPUTS) {
+      recordedToolOutputs.delete(recordedToolOutputs.keys().next().value!);
+    }
+    return { ...part, output };
   });
   return changed
     ? Object.assign(Object.create(Object.getPrototypeOf(event)) as T, event, { content })
+    : event;
+}
+
+/** Show a replayed provider-executed tool result exactly as the earlier call recorded it. */
+function replayRecordedToolOutputs<
+  T extends Parameters<NonNullable<Telemetry['onLanguageModelCallStart']>>[0],
+>(event: T): T {
+  if (recordedToolOutputs.size === 0 || !Array.isArray(event.messages)) return event;
+  let changed = false;
+  const messages = event.messages.map((message) => {
+    if (!Array.isArray(message.content)) return message;
+    const content = (message.content as Array<{ type: string; toolCallId?: string }>).map((part) => {
+      const recorded = part.type === 'tool-result' && part.toolCallId
+        ? recordedToolOutputs.get(part.toolCallId)
+        : undefined;
+      if (recorded === undefined) return part;
+      changed = true;
+      return { ...part, output: { type: 'json', value: recorded } };
+    });
+    return { ...message, content } as typeof message;
+  });
+  return changed
+    ? Object.assign(Object.create(Object.getPrototypeOf(event)) as T, event, { messages })
     : event;
 }
 

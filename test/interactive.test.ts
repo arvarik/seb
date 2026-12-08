@@ -2569,9 +2569,10 @@ describe('interactive context compaction under character budget', () => {
       },
     });
     const clients = dataClients();
+    const environment: NodeJS.ProcessEnv = {};
     const transport = new SebInteractiveTransport({
       agent: createFantasyFootballAgent({ languageModel: model, ...clients }),
-      environment: {},
+      environment,
       model: 'test-model',
       nflverse: clients.nflverseClient,
       session: createSessionState(),
@@ -2676,6 +2677,18 @@ describe('interactive context compaction under character budget', () => {
     expect(secondPromptJson).toContain('Turn 1 anchor: Breece Hall check.');
     expect(secondPromptJson).toContain('Verified tool calls in this turn (outputs compacted): projectPlayer');
     expect(secondPromptJson).toContain('Verified tool calls in this turn (outputs compacted): optimizeRosterLineup');
+
+    // SEB_COMPACT_OLDER_TURNS=false keeps tool results whole and drops only the oldest whole turns.
+    capturedPrompts.length = 0;
+    environment.SEB_COMPACT_OLDER_TURNS = 'false';
+    vi.stubEnv('SEB_COMPACT_OLDER_TURNS', 'false'); // The agent reads process.env.
+    await sendConversation(transport, heavyTurns);
+    const keptPromptJson = JSON.stringify(capturedPrompts[0]);
+    vi.unstubAllEnvs();
+    delete environment.SEB_COMPACT_OLDER_TURNS;
+    expect(keptPromptJson).not.toContain('(outputs compacted): projectPlayers');
+    expect(keptPromptJson).toContain('y'.repeat(100));
+    expect(keptPromptJson).not.toContain('Check Jayden Daniels');
 
     capturedPrompts.length = 0;
     transport.restoreLocalOnlyMessages(['local-err-u']);

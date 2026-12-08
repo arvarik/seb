@@ -83,6 +83,7 @@ function expectSessionOnEverySpan(rootName: string, sessionId: string): void {
     expect(span.attributes['gen_ai.request.model']).toBeDefined();
     expect(span.attributes['gen_ai.input.messages']).toBeDefined();
     expect(span.attributes['gen_ai.output.messages']).toBeDefined();
+    expect(span.attributes['gen_ai.conversation.id'], span.name).toBe(sessionId);
   }
   for (const span of stepSpans) {
     expect(Object.keys(span.attributes).filter((key) => key.includes('.usage.'))).toEqual([]);

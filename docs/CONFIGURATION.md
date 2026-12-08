@@ -68,7 +68,7 @@ JUDGMENT_ORG_ID=00000000-0000-0000-0000-000000000000
 Key tracing behaviors and controls:
 
 - **Explicit opt-in**: Judgment tracing is **off by default**. Saving `JUDGMENT_API_KEY` or `JUDGMENT_ORG_ID` alone never activates export—tracing starts only when `SEB_JUDGMENT_TRACING=true` (and both `JUDGMENT_API_KEY` and `JUDGMENT_ORG_ID` are present). Set `SEB_JUDGMENT_TRACING=false` to turn tracing off, or set `JUDGMENT_MONITORING=false` to disable Judgment monitoring spans.
-- **Session grouping and payload cap**: Seb exports spans to project `seb` under your configured `JUDGMENT_ORG_ID`, tags multi-turn interactive and resumed conversations with `judgment.session_id` so related turns group cleanly, and caps root span output payloads at **128,000 characters** (`128k`).
+- **Session grouping and payload cap**: Seb exports spans to project `seb` under your configured `JUDGMENT_ORG_ID`, tags multi-turn interactive and resumed conversations with `judgment.session_id` (also set as `gen_ai.conversation.id` on model calls, which Judgment needs for Conversation View and conversation judges) so related turns group cleanly, tags traces with the `NODE_ENV` value as the Judgment environment when it is set (the Docker image sets `production`), and caps root span output payloads at **128,000 characters** (`128k`).
 - **Startup order**: Both CLI entrypoints and `seb connectors` load saved `~/.config/seb` settings before initializing the OpenTelemetry tracer, so saved Judgment settings apply seamlessly without extra wrapper scripts.
 
 > [!IMPORTANT]

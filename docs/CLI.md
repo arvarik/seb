@@ -50,7 +50,7 @@ seb configure
 seb configure --import-env /absolute/path/to/.env
 ```
 
-Secret prompts mask typed keys and never record them in prompt history. During OpenAI-compatible setup, Seb queries `GET /models` without following HTTP redirects, asks for confirmation before contacting a non-loopback origin, lists up to 25 discovered models (with manual entry fallback), and verifies streaming plus tool calling over a 30-second test before writing `~/.config/seb/credentials.json` and `~/.config/seb/model-settings.json` (`0600` permissions). See [Persistent configuration](CONFIGURATION.md) and [Local configuration paths and security](SETUP.md#local-configuration-paths-and-security) for storage overrides.
+Secret prompts mask typed keys and never record them in prompt history. During OpenAI-compatible setup, Seb queries `GET /models` without following HTTP redirects, asks for confirmation before contacting a non-loopback origin, lists up to 25 discovered models (with manual entry fallback), and verifies streaming plus tool calling over a 60-second test before writing `~/.config/seb/credentials.json` and `~/.config/seb/model-settings.json` (`0600` permissions). See [Persistent configuration](CONFIGURATION.md) and [Local configuration paths and security](SETUP.md#local-configuration-paths-and-security) for storage overrides.
 
 To connect your optional Sleeper account for automatic league and roster discovery (or initialize an empty profile without Sleeper), run `seb setup`:
 

@@ -8,7 +8,7 @@ Seb supports **auto-updating model families** as well as **pinned exact model ID
 
 | Provider | Supported model families | Primary default | Fallback default |
 | --- | --- | --- | --- |
-| **Google** | `gemini-flash`, `gemini-flash-lite`, `gemini-pro` | `gemini-flash` | `gemini-flash-lite` |
+| **Google** | `gemini-flash`, `gemini-flash-lite`, `gemini-pro`, `gemini-neon`, `gemini-hydrogen`, `gemini-carbon` | `gemini-flash` | `gemini-flash-lite` |
 | **Anthropic** | `claude-sonnet`, `claude-haiku`, `claude-opus`, `claude-fable` | `claude-sonnet` | `claude-haiku` |
 | **OpenAI** | `gpt`, `gpt-mini`, `gpt-nano`, `gpt-pro`, `gpt-luna`, `gpt-sol`, `gpt-terra`, `gpt-astra` | `gpt-luna` | `gpt-mini` |
 | **OpenAI-compatible** | Endpoint-defined model IDs or aliases | Explicit ID required | Same as primary (unless set) |
@@ -34,7 +34,7 @@ Every supported provider runs the exact same projection models, lineup optimizer
 
 Seb resolves model families and fallback settings consistently across every entrypoint while keeping session behavior predictable:
 
-- **`seb configure`** resolves both primary and fallback selections against the provider catalog and completes a live 30-second verification test before saving the family names to `model-settings.json`.
+- **`seb configure`** resolves both primary and fallback selections against the provider catalog and completes a live verification test (60-second limit) before saving the family names to `model-settings.json`.
 - **`seb ask`** resolves configured model families at the start of each one-shot invocation.
 - **Interactive chat (`seb` / `seb chat`)** resolves families once at startup and again whenever you run `/provider` or `/model`, keeping the resolved model ID stable for the rest of the session and displaying that exact ID in the header and usage telemetry.
 - **Chat connectors (`seb connectors`)** populate unset `process.env` entries from saved `~/.config/seb/` defaults at server startup, resolve the configured model family on startup/first use, and **cache the resolved model after the first successful reply** so webhook responses avoid per-message catalog lookups.
@@ -52,7 +52,9 @@ seb ask --provider google "Show the current NFL state."
 seb chat --provider openai --model gpt-luna
 ```
 
-Inside interactive chat, `/model gemini-flash` or `/provider anthropic` applies only to the current session; run `seb configure` to persist changes across sessions.
+Seb infers the provider from the model, so `--model gemini-neon`, `SEB_MODEL=claude-opus`, and `/model gpt-luna` need no provider. Seb accepts a family, an exact ID with a known prefix (`gemini-`, `gemma-`, `claude-`, `gpt-`), or `provider:model`. When an OpenAI-compatible endpoint is active, a bare ID stays on that endpoint. Use `provider:model` to leave it.
+
+Inside interactive chat, `/model` or `/provider anthropic` applies only to the current session; run `seb configure` to persist changes across sessions.
 
 ## Catalog selection and OpenAI-compatible security rules
 

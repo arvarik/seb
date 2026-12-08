@@ -46,9 +46,11 @@ import {
   shutdownJudgmentTracing,
   traceJudgmentOperation,
 } from './ai/judgment.js';
-import { loadModelConfiguration } from './ai/model-configuration.js';
+import { configuredModelProviders, loadModelConfiguration } from './ai/model-configuration.js';
 import {
   MODEL_PROVIDER_LABELS,
+  MODEL_VERIFICATION_TIMEOUT_MS,
+  parseQualifiedModelReference,
   resolveVerifiedModelProvider,
   validateModelProviderId,
   type ModelProviderId,
@@ -151,6 +153,7 @@ export interface CliStreams {
 }
 
 interface ModelSelection {
+  configuredProviders: ModelProviderId[];
   modelProvider: ResolvedModelProvider;
   nwsUserAgent: string | undefined;
 }
@@ -574,6 +577,7 @@ async function startInteractiveChat(
   const session = createSessionState();
   applySetupProfile(profile, session);
   const uiState = new InteractiveUiState();
+  uiState.configuredProviders = selection.configuredProviders;
   try {
     await refreshAutomaticSession(clients.sleeperClient, session);
   } catch (error) {
@@ -632,18 +636,22 @@ async function startInteractiveChat(
       weather: clients.weatherClient,
       profileStore,
       switchModel: async (request) => {
+        // An OpenAI-compatible endpoint names its own models, so a bare ID stays on it.
+        const stayOnEndpoint = request.model !== undefined &&
+          activeModelProvider.provider === 'openai-compatible' &&
+          !parseQualifiedModelReference(request.model);
         const next = await selectModels(
           environment,
           request.model,
           request.provider
             ? validateModelProviderId(request.provider)
-            : undefined,
+            : stayOnEndpoint ? 'openai-compatible' : undefined,
         );
         let verifiedModel: string;
         try {
           const verification = await verifyModelProviderApi(
             next.modelProvider,
-            currentRequestSignalWithTimeout(30_000),
+            currentRequestSignalWithTimeout(MODEL_VERIFICATION_TIMEOUT_MS),
             {
               agentKind: 'setup',
               database,
@@ -1487,6 +1495,11 @@ async function selectModels(
     ...(providerOverride ? { provider: providerOverride } : {}),
   });
   return {
+    configuredProviders: configuredModelProviders({
+      credentials: configuration.credentials,
+      environment,
+      settings: configuration.settings,
+    }),
     modelProvider: configuration.selection,
     nwsUserAgent: environment.NWS_USER_AGENT?.trim() || undefined,
   };

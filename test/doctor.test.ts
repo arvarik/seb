@@ -253,6 +253,18 @@ describe('runDoctor', () => {
     });
   });
 
+  it('uses low thinking for Gemini 3 and later so thinking cannot use the whole check', async () => {
+    mockSuccessfulGeminiVerification();
+
+    await verifyGeminiApi('test-key', 'gemini-4-neon', 'gemini-4-neon', AbortSignal.timeout(1_000), {
+      agentKind: 'doctor', database: createDatabase(), surface: 'cli',
+    });
+
+    for (const request of [streamTextMock.mock.calls[0]?.[0], generateTextMock.mock.calls[0]?.[0]]) {
+      expect(request?.providerOptions).toEqual({ google: { thinkingConfig: { thinkingLevel: 'low' } } });
+    }
+  });
+
   it('checks grounded Google Search and requires a valid web source', async () => {
     const database = createDatabase();
     mockSuccessfulGeminiVerification();
@@ -283,6 +295,7 @@ describe('runDoctor', () => {
     });
     expect(JSON.stringify(searchRequest?.tools)).toContain('google.google_search');
     expect(searchRequest?.prompt).toContain('current NFL news report');
+    expect(localRequest?.providerOptions).toBeUndefined();
     expect(localRequest?.telemetry).toMatchObject({
       functionId: 'seb.cli.doctor',
       isEnabled: true,
@@ -788,7 +801,7 @@ describe('runDoctor', () => {
     expect(geminiSignal?.reason).toBe(reason);
   });
 
-  it('limits the Gemini check to 30 seconds', async () => {
+  it('limits the Gemini check to 60 seconds', async () => {
     const timeoutController = new AbortController();
     const timeoutReason = new DOMException(
       'The Gemini check timed out.',
@@ -842,7 +855,7 @@ describe('runDoctor', () => {
 
       const report = await pending;
       const check = report.checks.find(({ name }) => name === 'Gemini API');
-      expect(timeoutSpy).toHaveBeenCalledWith(30_000);
+      expect(timeoutSpy).toHaveBeenCalledWith(60_000);
       expect(geminiSignal).toBe(timeoutController.signal);
       expect(check).toEqual({
         name: 'Gemini API',

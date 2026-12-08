@@ -945,12 +945,7 @@ export class SebInteractiveTransport implements ChatTransport<UIMessage> {
       case 'model': {
         const model = arguments_[0];
         return model
-          ? this.switchActiveModel({
-              model,
-              ...(this.uiState.activeModel?.provider
-                ? { provider: this.uiState.activeModel.provider }
-                : {}),
-            }, messageId)
+          ? this.switchActiveModel({ model }, messageId)
           : this.formatModelStatus();
       }
       case 'setup':
@@ -1306,8 +1301,8 @@ export class SebInteractiveTransport implements ChatTransport<UIMessage> {
       `- Provider: ${active.providerLabel} (\`${active.provider}\`)`,
       `- Model: \`${active.model}\``,
       '',
-      'Run `/provider NAME` to use another configured provider.',
-      'Run `/model MODEL` with a family or exact ID from the active provider.',
+      'Run `/model MODEL` with a family or exact ID. Seb picks the provider from the model.',
+      'Run `/provider NAME` to switch only the provider.',
       ...(MODEL_FAMILIES[active.provider as ModelProviderId]?.length
         ? [`Families: ${MODEL_FAMILIES[active.provider as ModelProviderId]!.join(', ')}`]
         : []),

@@ -54,7 +54,7 @@ When working directly in a source checkout without `npm link`, you can run any c
 
 ## 3. Configure a model provider and settings
 
-Run the interactive configuration wizard in a terminal to mask secret input, verify your provider key with a 30-second live test, and save settings to `~/.config/seb`:
+Run the interactive configuration wizard in a terminal to mask secret input, verify your provider key with a 60-second live test, and save settings to `~/.config/seb`:
 
 ```bash
 seb configure

@@ -24,6 +24,7 @@ import { activeAiDevToolsTelemetry } from './ai/devtools.js';
 import {
   createProviderLanguageModel,
   MODEL_PROVIDER_LABELS,
+  MODEL_VERIFICATION_TIMEOUT_MS,
   type ResolvedModelProvider,
 } from './ai/model-provider.js';
 import { resolveModelSettingsPath } from './ai/model-settings.js';
@@ -215,7 +216,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
     const verifyNflverse = options.verifyNflverse ?? verifyNflverseData;
     const verifyWeather =
       options.verifyWeather ?? (() => verifyWeatherApi(environment));
-    const modelSignal = requestSignalWithTimeout(currentRequestSignal(), 30_000);
+    const modelSignal = requestSignalWithTimeout(currentRequestSignal(), MODEL_VERIFICATION_TIMEOUT_MS);
     const modelCheck = options.skipModelProviderCheck
       ? Promise.resolve<DoctorCheck>({
           name: 'Model provider API',
@@ -618,7 +619,7 @@ function checkLocalPermissions(environment: NodeJS.ProcessEnv): DoctorCheck {
 
 export async function verifyModelProviderApi(
   modelProvider: ResolvedModelProvider,
-  signal = AbortSignal.timeout(30_000),
+  signal = AbortSignal.timeout(MODEL_VERIFICATION_TIMEOUT_MS),
   telemetryOptions: ModelProviderVerificationTelemetryOptions = {
     agentKind: 'doctor',
     surface: 'cli',
@@ -655,7 +656,7 @@ export async function verifyGeminiApi(
   apiKey: string,
   primaryModel: string,
   fallbackModel: string,
-  signal = AbortSignal.timeout(30_000),
+  signal = AbortSignal.timeout(MODEL_VERIFICATION_TIMEOUT_MS),
   telemetryOptions: GeminiVerificationTelemetryOptions = {
     agentKind: 'doctor',
     surface: 'cli',
@@ -775,6 +776,7 @@ async function sendGeminiTest(
   const google = createGoogle({ apiKey });
   const localResult = streamText({
     model: createGeminiLanguageModel(google, model),
+    ...geminiVerificationOptions(model),
     tools: {
       searchCurrentNews: google.tools.googleSearch({
         searchTypes: { webSearch: {} },
@@ -835,7 +837,8 @@ async function sendGeminiTest(
       'Do not answer from model memory.',
       'Give the publisher, publication date, headline, and source link.',
     ].join(' '),
-    maxOutputTokens: 1_024,
+    ...geminiVerificationOptions(model),
+    maxOutputTokens: 2_048,
     abortSignal: signal,
     ...verificationGenerateCallbacks(telemetry),
     telemetry,
@@ -853,6 +856,14 @@ async function sendGeminiTest(
       'Gemini Google Search returned no valid web source.',
     );
   }
+}
+
+/** Gemini 3 and later think by default. Low thinking keeps a check inside its token and time limits. */
+function geminiVerificationOptions(model: string) {
+  const major = Number(/^gemini-(\d+)/u.exec(model)?.[1]);
+  return major >= 3
+    ? { providerOptions: { google: { thinkingConfig: { thinkingLevel: 'low' as const } } } }
+    : {};
 }
 
 function verificationStreamCallbacks(telemetry: TelemetryOptions) {

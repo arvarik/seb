@@ -2,6 +2,7 @@ import {
   DEFAULT_PROVIDER_MODELS,
   MODEL_PROVIDER_IDS,
   MODEL_PROVIDER_LABELS,
+  MODEL_VERIFICATION_TIMEOUT_MS,
   resolveModelProvider,
   resolveProviderApiKey,
   validateModelProviderApiKey,
@@ -177,7 +178,7 @@ export async function runModelConfigurationWizard(
   try {
     verification = await options.verify(
       selection,
-      AbortSignal.timeout(30_000),
+      AbortSignal.timeout(MODEL_VERIFICATION_TIMEOUT_MS),
     );
   } catch (error) {
     const credentialName = selection.apiKey

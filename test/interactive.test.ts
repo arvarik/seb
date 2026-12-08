@@ -358,10 +358,7 @@ describe('SebInteractiveTransport', () => {
     expect(switchModel).toHaveBeenCalledWith({ provider: 'openai' });
     expect(switched).toContain('OpenAI · gpt-test');
     expect(switched).toContain('fresh model context');
-    expect(switchModel).toHaveBeenLastCalledWith({
-      model: 'gpt-next',
-      provider: 'openai',
-    });
+    expect(switchModel).toHaveBeenLastCalledWith({ model: 'gpt-next' });
     expect(modelSwitched).toContain('OpenAI · gpt-next');
     expect(uiState.activeModel).toEqual({
       model: 'gpt-next',

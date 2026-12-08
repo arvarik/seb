@@ -13,9 +13,15 @@ export const MODEL_PROVIDER_IDS = [
 
 export type ModelProviderId = (typeof MODEL_PROVIDER_IDS)[number];
 
+/** Time allowed for one live model check. A new Gemini model can need 25 seconds. */
+export const MODEL_VERIFICATION_TIMEOUT_MS = 60_000;
+
 /** Family names follow stable text models only. Exact IDs bypass discovery. */
 export const MODEL_FAMILIES: Readonly<Record<ModelProviderId, readonly string[]>> = {
-  google: ['gemini-flash', 'gemini-flash-lite', 'gemini-pro'],
+  google: [
+    'gemini-flash', 'gemini-flash-lite', 'gemini-pro',
+    'gemini-neon', 'gemini-hydrogen', 'gemini-carbon',
+  ],
   anthropic: ['claude-sonnet', 'claude-haiku', 'claude-opus', 'claude-fable'],
   openai: ['gpt', 'gpt-mini', 'gpt-nano', 'gpt-pro', 'gpt-luna', 'gpt-sol', 'gpt-terra', 'gpt-astra'],
   'openai-compatible': [],
@@ -23,6 +29,21 @@ export const MODEL_FAMILIES: Readonly<Record<ModelProviderId, readonly string[]>
 
 export function isModelFamily(provider: ModelProviderId, model: string): boolean {
   return MODEL_FAMILIES[provider].includes(model);
+}
+
+const MODEL_ID_PREFIXES: ReadonlyArray<readonly [string, ModelProviderId]> = [
+  ['gemini-', 'google'],
+  ['gemma-', 'google'],
+  ['claude-', 'anthropic'],
+  ['gpt-', 'openai'],
+];
+
+/** Names the provider that serves a bare model: a family, or an ID with a known prefix. */
+export function inferModelProvider(value: string | undefined): ModelProviderId | undefined {
+  const model = value?.trim();
+  if (!model) return undefined;
+  const family = MODEL_PROVIDER_IDS.find((provider) => isModelFamily(provider, model));
+  return family ?? MODEL_ID_PREFIXES.find(([prefix]) => model.startsWith(prefix))?.[1];
 }
 
 export interface ModelProviderCredentials {
@@ -475,7 +496,7 @@ function resolveProviderBaseURL(
   return validateOpenAICompatibleBaseURL(value);
 }
 
-function parseQualifiedModelReference(
+export function parseQualifiedModelReference(
   value: string,
 ): { model: string; provider: ModelProviderId } | null {
   const separator = value.indexOf(':');

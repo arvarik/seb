@@ -1,4 +1,4 @@
-import { MODEL_FAMILIES, type ModelProviderId } from '../ai/model-provider.js';
+import { MODEL_FAMILIES, MODEL_PROVIDER_IDS, type ModelProviderId } from '../ai/model-provider.js';
 import { findSkill, parseSkillInvocation, SEB_SKILLS } from './skills.js';
 import { SYSTEM_TOPICS } from '../system/topics.js';
 
@@ -47,6 +47,8 @@ export interface CompletionContext {
   mode?: 'analyze' | 'explore' | 'fantasy';
   model?: string;
   provider?: string;
+  /** Providers that can serve a model request. `/model` lists their families. */
+  providers?: readonly string[];
   rosterId?: number | null;
   rosterOptions?: readonly number[];
   season?: number;
@@ -330,7 +332,9 @@ export function completeInteractiveInput(
     return [];
   }
   const argumentPrefix = argumentInput.split(/\s+/).at(-1)?.toLowerCase() ?? '';
-  return rankValues(values, argumentPrefix, limit).map((value) => ({
+  // The /model list shows every family, so the menu scrolls instead of cutting it off.
+  const valueLimit = candidate.name === 'model' ? values.length : limit;
+  return rankValues(values, argumentPrefix, valueLimit).map((value) => ({
     value: `/${candidate.name} ${replaceLastArgument(argumentInput, value)}`.trimEnd(),
     description: argumentCompletionDescription(candidate, value, context),
   }));
@@ -385,6 +389,11 @@ function argumentCompletionDescription(
   }
   if (candidate.name === 'provider') {
     return `Switch to ${MODEL_PROVIDER_DISPLAY_NAMES[value] ?? value}.`;
+  }
+  if (candidate.name === 'model') {
+    const provider = MODEL_PROVIDER_IDS.find((id) => MODEL_FAMILIES[id].includes(value)) ?? context.provider;
+    const label = MODEL_PROVIDER_DISPLAY_NAMES[provider ?? ''] ?? provider ?? 'Model';
+    return `${label} · ${value === context.model ? 'active' : 'newest stable release'}`;
   }
   return `Complete ${candidate.usage}.`;
 }
@@ -611,10 +620,14 @@ function argumentSuggestions(
     case 'provider':
       if (context.provider) values.unshift(context.provider);
       break;
-    case 'model':
-      values.push(...(MODEL_FAMILIES[context.provider as ModelProviderId] ?? []));
+    case 'model': {
+      const providers = [...new Set([context.provider, ...(context.providers ?? [])])];
+      for (const provider of providers) {
+        values.push(...(MODEL_FAMILIES[provider as ModelProviderId] ?? []));
+      }
       if (context.model) values.unshift(context.model);
       break;
+    }
   }
   return [...new Set(values)];
 }

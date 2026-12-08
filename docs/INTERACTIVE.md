@@ -130,13 +130,15 @@ Running `/connect <USERNAME>` validates the Sleeper user, discovers current-seas
 Inspect or switch your session model at any time without leaving chat:
 
 ```text
-/provider
-/provider anthropic
-/model gemini-flash
+/model
+/model gemini-neon
 /model claude-haiku-4-5
+/provider anthropic
 ```
 
-Entering a **model family** (such as `gemini-flash`, `claude-sonnet`, or `gpt-luna`) resolves the newest stable release in that provider's catalog and shows the resolved ID in the header, whereas an exact ID stays pinned. `/provider <NAME>` preserves that provider's distinct fallback family (`gemini-flash-lite`, `claude-haiku`, or `gpt-mini`), while `/model <MODEL>` uses the selected model as its own fallback for the session. Seb verifies the target model before switching; a successful switch starts a clean model context (clearing prior-model answer evidence while keeping your visible transcript), and a failed check leaves your current model and context untouched. To persist changes or add API keys, run `seb configure` (see [Model selection](MODELS.md)).
+`/model` is the only command you need. It opens a list of the model families from every provider with a working key and marks the active model. Use `Up` and `Down` to move, and `Enter` to switch. Seb infers the provider from the model name, so `/model gemini-neon` works while Anthropic is active. `/provider` remains for switching only the provider.
+
+Entering a **model family** (such as `gemini-flash`, `gemini-neon`, `claude-sonnet`, or `gpt-luna`) resolves the newest stable release in that provider's catalog and shows the resolved ID in the header, whereas an exact ID stays pinned. `/provider <NAME>` preserves that provider's distinct fallback family (`gemini-flash-lite`, `claude-haiku`, or `gpt-mini`), while `/model <MODEL>` uses the selected model as its own fallback for the session. Seb verifies the target model before switching; a successful switch starts a clean model context (clearing prior-model answer evidence while keeping your visible transcript), and a failed check leaves your current model and context untouched. To persist changes or add API keys, run `seb configure` (see [Model selection](MODELS.md)).
 
 ## Decision safeguards and automatic gate recovery
 

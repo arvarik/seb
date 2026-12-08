@@ -96,6 +96,22 @@ describe('resolveLoadedModelProvider', () => {
     expect(selection).not.toHaveProperty('baseURL');
   });
 
+  it('infers the provider from a bare model and keeps compatible names literal', () => {
+    const environment = { ANTHROPIC_API_KEY: 'a-key', GEMINI_API_KEY: 'g-key' };
+    const settings = createModelSettings('anthropic', {
+      anthropic: { fallbackModel: 'claude-haiku', model: 'claude-sonnet' },
+    });
+
+    expect(resolveLoadedModelProvider({ environment, model: 'gemini-neon', settings }))
+      .toMatchObject({ model: 'gemini-neon', provider: 'google' });
+    expect(resolveLoadedModelProvider({ environment, model: 'claude-opus-4-8', settings: null }))
+      .toMatchObject({ provider: 'anthropic' });
+    expect(resolveLoadedModelProvider({
+      environment: { OPENAI_COMPATIBLE_BASE_URL: 'http://localhost:11434/v1', SEB_MODEL_PROVIDER: 'openai-compatible' },
+      model: 'gemini-neon',
+    })).toMatchObject({ model: 'gemini-neon', provider: 'openai-compatible' });
+  });
+
   it('uses one command model without an unexpected fallback', () => {
     const selection = resolveLoadedModelProvider({
       credentials: createSetupCredentials({ openai: 'saved-key' }),

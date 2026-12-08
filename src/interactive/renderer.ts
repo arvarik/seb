@@ -536,6 +536,27 @@ export class SebTerminalRenderer {
           this.acceptMenu();
           return;
         }
+        if (!this.menuOpen && /^\/model\s*$/iu.test(this.editor.text())) {
+          // A bare /model opens the model list instead of printing the status text.
+          this.editor.set('/model ');
+          this.menuDismissed = false;
+          this.menuOpen = true;
+          this.menuSelection = 0;
+          this.paint();
+          return;
+        }
+        if (this.menuOpen && /^\/model\s/iu.test(this.editor.text())) {
+          const picked = this.menuCompletions()[this.menuSelection];
+          const active = this.options.uiState.activeModel;
+          if (picked && active && picked.value === `/model ${active.model}`) {
+            this.editor.set('');
+            this.resetMenu();
+            this.status = `Already using ${active.model}`;
+            this.paint();
+            return;
+          }
+          if (picked) this.acceptMenu();
+        }
         if (this.acceptNumberedSuggestion()) {
           if (this.editor.text().includes('<')) {
             this.status = 'Replace the placeholder, then press Enter';
@@ -1009,6 +1030,7 @@ export class SebTerminalRenderer {
       ...(activeModel
         ? { model: activeModel.model, provider: activeModel.provider }
         : {}),
+      providers: this.options.uiState.configuredProviders,
       recentCommands: this.options.uiState.recentCommands,
     }, 8);
   }
@@ -1738,7 +1760,8 @@ export class SebTerminalRenderer {
   private renderMenu(width: number): string[] {
     const completions = this.menuCompletions();
     this.menuSelection = Math.min(this.menuSelection, Math.max(0, completions.length - 1));
-    const count = Math.min(6, Math.max(2, (this.options.output.rows ?? 24) - 14));
+    const maximumRows = /^\/model\s/iu.test(this.editor.text()) ? 12 : 6;
+    const count = Math.min(maximumRows, Math.max(2, (this.options.output.rows ?? 24) - 14));
     const start = Math.max(0, Math.min(
       this.menuSelection - count + 1,
       completions.length - count,

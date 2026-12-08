@@ -18,6 +18,7 @@ export class InteractiveUiState {
 
   iconMode: SebIconMode = 'unicode';
   activeModel: InteractiveModelState | null = null;
+  configuredProviders: string[] = [];
   latestAnswer = '';
   latestAnswerId = '';
   latestPrompt = '';

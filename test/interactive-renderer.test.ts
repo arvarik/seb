@@ -1210,6 +1210,21 @@ describe('SebTerminalRenderer prompt input', () => {
     await expect(prompt).rejects.toThrow('Interrupted');
   });
 
+  it('opens the model list on a bare /model and applies the highlighted row on Enter', async () => {
+    const uiState = new InteractiveUiState();
+    uiState.setActiveModel({ model: 'claude-test', provider: 'anthropic', providerLabel: 'Anthropic' });
+    uiState.configuredProviders = ['anthropic', 'google'];
+    const terminal = createTerminal();
+    const prompt = createRenderer(terminal, new MemoryPromptHistory(), uiState).readPrompt();
+
+    terminal.input.type('/model\r');
+    await expect.poll(() => stripAnsi(terminal.output.text().split('\x1b[H').at(-1) ?? ''))
+      .toContain('/model claude-test');
+    terminal.input.type('\x1b[B\r');
+
+    await expect(prompt).resolves.toBe('/model claude-sonnet');
+  });
+
   it('renders a bounded resize notice in a terminal below the minimum size', async () => {
     const terminal = createTerminal();
     terminal.output.columns = 30;

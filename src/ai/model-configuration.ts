@@ -1,5 +1,6 @@
 import {
   DEFAULT_PROVIDER_MODELS,
+  inferModelProvider,
   MODEL_PROVIDER_IDS,
   resolveModelProvider,
   validateModelProviderId,
@@ -95,13 +96,24 @@ export function resolveLoadedModelProvider(
 ): ResolvedModelProvider {
   const environment = options.environment ?? process.env;
   const savedCredentials = options.credentials?.keys ?? {};
+  const configuredProvider = firstNonEmpty([
+    environment.SEB_MODEL_PROVIDER,
+    environment.SEB_PROVIDER,
+    providerFromQualifiedModel(environment.SEB_MODEL),
+    options.settings?.activeProvider,
+  ]);
+  // An endpoint defines its own model names, so bare IDs stay literal there.
+  const inferProvider = (model: string | undefined) =>
+    configuredProvider === 'openai-compatible' ? undefined : inferModelProvider(model);
   const requestedProvider = firstNonEmpty([
     options.provider,
     providerFromQualifiedModel(options.model),
     options.baseURL ? 'openai-compatible' : undefined,
+    inferProvider(options.model),
     environment.SEB_MODEL_PROVIDER,
     environment.SEB_PROVIDER,
     providerFromQualifiedModel(environment.SEB_MODEL),
+    inferProvider(environment.SEB_MODEL),
     options.settings?.activeProvider,
   ]);
   const provider = requestedProvider

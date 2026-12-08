@@ -17,6 +17,7 @@ describe('model families', () => {
     ['google', 'gemini-flash', ['gemini-3.7-flash', 'gemini-3.8-flash', 'gemini-3.10-flash',
       'gemini-4-flash-preview', 'gemini-9-flash-image', 'gemini-10-flash-lite'], 'gemini-3.10-flash'],
     ['google', 'gemini-pro', ['gemini-2.5-pro', 'gemini-3-pro-preview'], 'gemini-2.5-pro'],
+    ['google', 'gemini-neon', ['gemini-3.8-flash', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-4-neon-preview'], 'gemini-4-neon'],
     ['google', 'gemini-flash-lite', ['gemini-3.5-flash-lite', 'gemini-3.8-flash'], 'gemini-3.5-flash-lite'],
     ['anthropic', 'claude-sonnet', ['claude-3-5-sonnet-20241022', 'claude-sonnet-4-5-20250929',
       'claude-sonnet-5', 'claude-opus-6', 'claude-sonnet-6-preview'], 'claude-sonnet-5'],
@@ -31,9 +32,13 @@ describe('model families', () => {
     expect(latestModelInFamily(provider, family, [...models].reverse())).toBe(expected);
   });
 
-  it('offers family completions only for the active provider', () => {
-    expect(completeInteractiveInput('/model gemini-', { provider: 'google' }).map((item) => item.value))
-      .toEqual(expect.arrayContaining(['/model gemini-flash', '/model gemini-flash-lite', '/model gemini-pro']));
+  it('offers family completions for every configured provider', () => {
+    const context = { model: 'claude-sonnet-5-5', provider: 'anthropic', providers: ['google', 'anthropic'] };
+    const all = completeInteractiveInput('/model ', context);
+    expect(all.map((item) => item.value)).toEqual(expect.arrayContaining(
+      ['/model claude-sonnet-5-5', '/model claude-opus', '/model gemini-neon', '/model gemini-hydrogen', '/model gemini-carbon']));
+    expect(all.map((item) => item.value)).not.toContain('/model gpt-luna');
+    expect(all[0]).toEqual({ description: 'Anthropic · active', value: '/model claude-sonnet-5-5' });
     expect(completeInteractiveInput('/model gemini-', { provider: 'openai' })).toEqual([]);
   });
 

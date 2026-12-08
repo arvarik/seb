@@ -8,7 +8,7 @@ Seb stores user-level configuration, model preferences, and credentials outside 
 
 Run `seb configure` in an interactive terminal to manage persistent configuration through three guided flows:
 
-1. **Model provider setup** — Prompts privately for an API key (or OpenAI-compatible base URL), resolves model families, runs a 30-second live verification request, and saves only after verification succeeds.
+1. **Model provider setup** — Prompts privately for an API key (or OpenAI-compatible base URL), resolves model families, runs a 60-second live verification request, and saves only after verification succeeds.
 2. **Saved settings and credentials** — Edits supported settings organized by functional group (providers, Judgment tracing, terminal UI, data preferences, and chat connectors) while masking secret inputs.
 3. **Import a dotenv file** — Previews recognized variable names from a `.env` file and asks for confirmation before writing them to `~/.config/seb`.
 
